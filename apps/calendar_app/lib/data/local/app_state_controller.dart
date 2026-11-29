@@ -513,15 +513,29 @@ class AppStateNotifier extends StateNotifier<AppState> {
     if (!mounted) return '';
     final token = googleAccessToken ?? activeTokens?.accessToken;
 
-    // 1) 기기 기본 달력(EventKit / CalendarContract) 실제 조회 + 중복 Google 계정 자동 숨김
+    // 1) 기기 기본 달력(EventKit / CalendarContract) 실제 조회
+    // 방식 1(OS 달력)로 Google 캘린더를 직접 읽어오므로, 별도 Google Calendar API 원격 일정이 없는 한
+    // 기기 Google 달력을 숨기지 않고 모두 표시하며 기존 사용자의 달력 표시/숨김 토글만 유지
+    final prevVisibility = {
+      for (final c in state.calendars.where((c) => c.id.startsWith('ek_') && !c.isAutoDeduplicated))
+        c.id: c.isVisible,
+    };
     final deviceSync = await NativePlatformBridge.fetchDeviceCalendarsAndEvents(
-      linkedGoogleEmail: state.isGoogleLinked ? email : null,
+      linkedGoogleEmail: null,
     );
     if (!mounted) return '';
 
+    final syncedCalendars = deviceSync.calendars
+        .map(
+          (c) => prevVisibility.containsKey(c.id)
+              ? c.copyWith(isVisible: prevVisibility[c.id])
+              : c,
+        )
+        .toList();
+
     List<AppCalendar> nextCalendars = [
       ...state.calendars.where((c) => !c.id.startsWith('ek_')),
-      ...deviceSync.calendars,
+      ...syncedCalendars,
     ];
 
     List<CalendarEvent> nextEvents = [

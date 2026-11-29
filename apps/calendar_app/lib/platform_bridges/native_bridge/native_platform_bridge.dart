@@ -49,6 +49,7 @@ class NativePlatformBridge {
         final sourceTitle = (item['sourceTitle']?.toString() ?? '').toLowerCase();
         if (id.isEmpty) continue;
 
+        final rawColor = (item['colorValue'] as num?)?.toInt();
         final isDupGoogle = linkedGoogleEmail != null &&
             linkedGoogleEmail.isNotEmpty &&
             (sourceTitle.contains(linkedGoogleEmail.toLowerCase()) ||
@@ -60,7 +61,7 @@ class NativePlatformBridge {
             name: name,
             sourceType: CalendarSourceType.appleEventKit,
             accountEmail: sourceTitle,
-            colorValue: palette[colorIdx++ % palette.length],
+            colorValue: rawColor ?? palette[colorIdx++ % palette.length],
             isVisible: !isDupGoogle,
             isAutoDeduplicated: isDupGoogle,
             updatedAtMs: nowMs,

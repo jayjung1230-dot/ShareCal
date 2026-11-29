@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ClipData
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Calendar
 import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
@@ -488,7 +490,8 @@ class MainActivity : FlutterActivity() {
                 arrayOf(
                     CalendarContract.Calendars._ID,
                     CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
-                    CalendarContract.Calendars.ACCOUNT_NAME
+                    CalendarContract.Calendars.ACCOUNT_NAME,
+                    CalendarContract.Calendars.CALENDAR_COLOR
                 ),
                 null, null, null
             )
@@ -497,44 +500,90 @@ class MainActivity : FlutterActivity() {
                     val id = it.getLong(0).toString()
                     val name = it.getString(1) ?: "기본 달력"
                     val account = it.getString(2) ?: "Local"
-                    calendars.add(
-                        mapOf(
-                            "id" to "ek_$id",
-                            "rawId" to id,
-                            "name" to "$name ($account)",
-                            "sourceTitle" to account
-                        )
+                    val color = if (it.isNull(3)) null else it.getInt(3)
+                    val calMap = mutableMapOf<String, Any>(
+                        "id" to "ek_$id",
+                        "rawId" to id,
+                        "name" to "$name ($account)",
+                        "sourceTitle" to account
                     )
+                    if (color != null) calMap["colorValue"] = (color or 0xFF000000.toInt())
+                    calendars.add(calMap)
                 }
             }
 
+            // CalendarContract.Instances로 과거 1년 ~ 미래 2년(총 3년) 구간의 모든 단일·반복 일정 전개 조회 (LIMIT 없음)
+            val nowMs = System.currentTimeMillis()
+            val startRangeMs = nowMs - 365L * 24 * 60 * 60 * 1000
+            val endRangeMs = nowMs + 730L * 24 * 60 * 60 * 1000
+            val instancesUri = CalendarContract.Instances.CONTENT_URI.buildUpon().apply {
+                ContentUris.appendId(this, startRangeMs)
+                ContentUris.appendId(this, endRangeMs)
+            }.build()
+
+            val utcCal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+            val localCal = Calendar.getInstance()
+            val seenIds = HashSet<String>()
+
             val evCursor = contentResolver.query(
-                CalendarContract.Events.CONTENT_URI,
+                instancesUri,
                 arrayOf(
-                    CalendarContract.Events._ID,
-                    CalendarContract.Events.CALENDAR_ID,
-                    CalendarContract.Events.TITLE,
-                    CalendarContract.Events.ALL_DAY,
-                    CalendarContract.Events.DTSTART,
-                    CalendarContract.Events.DTEND,
-                    CalendarContract.Events.EVENT_LOCATION,
-                    CalendarContract.Events.DESCRIPTION
+                    CalendarContract.Instances.EVENT_ID,
+                    CalendarContract.Instances.CALENDAR_ID,
+                    CalendarContract.Instances.TITLE,
+                    CalendarContract.Instances.ALL_DAY,
+                    CalendarContract.Instances.BEGIN,
+                    CalendarContract.Instances.END,
+                    CalendarContract.Instances.EVENT_LOCATION,
+                    CalendarContract.Instances.DESCRIPTION
                 ),
-                null, null, CalendarContract.Events.DTSTART + " DESC LIMIT 120"
+                "${CalendarContract.Instances.STATUS} != ?",
+                arrayOf(CalendarContract.Events.STATUS_CANCELED.toString()),
+                "${CalendarContract.Instances.BEGIN} ASC"
             )
             evCursor?.use {
                 while (it.moveToNext()) {
-                    val id = it.getLong(0).toString()
+                    val evId = it.getLong(0).toString()
                     val calId = it.getLong(1).toString()
                     val title = it.getString(2) ?: "(제목 없음)"
                     val allDay = it.getInt(3) == 1
-                    val startMs = it.getLong(4)
-                    val endMs = if (it.isNull(5)) startMs + 3600000L else it.getLong(5)
+                    val rawBeginMs = it.getLong(4)
+                    val rawEndMs = if (it.isNull(5)) rawBeginMs + 3600000L else it.getLong(5)
                     val loc = it.getString(6) ?: ""
                     val desc = it.getString(7) ?: ""
+
+                    var startMs = rawBeginMs
+                    var endMs = rawEndMs
+                    if (allDay) {
+                        // Android 종일 일정은 UTC 00:00 기준 + 종료일 exclusive -> 로컬 날짜 00:00 ~ 23:59로 정확 보정
+                        utcCal.timeInMillis = rawBeginMs
+                        localCal.set(
+                            utcCal.get(Calendar.YEAR),
+                            utcCal.get(Calendar.MONTH),
+                            utcCal.get(Calendar.DAY_OF_MONTH),
+                            0, 0, 0
+                        )
+                        localCal.set(Calendar.MILLISECOND, 0)
+                        startMs = localCal.timeInMillis
+
+                        val inclusiveEndUtcMs = (rawEndMs - 1000L).coerceAtLeast(rawBeginMs)
+                        utcCal.timeInMillis = inclusiveEndUtcMs
+                        localCal.set(
+                            utcCal.get(Calendar.YEAR),
+                            utcCal.get(Calendar.MONTH),
+                            utcCal.get(Calendar.DAY_OF_MONTH),
+                            23, 59, 59
+                        )
+                        localCal.set(Calendar.MILLISECOND, 0)
+                        endMs = localCal.timeInMillis
+                    }
+
+                    val uniqueId = "ek_ev_${evId}_$startMs"
+                    if (!seenIds.add(uniqueId)) continue
+
                     events.add(
                         mapOf(
-                            "id" to "ek_ev_$id",
+                            "id" to uniqueId,
                             "calendarId" to "ek_$calId",
                             "title" to title,
                             "isAllDay" to allDay,

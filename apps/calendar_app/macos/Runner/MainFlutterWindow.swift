@@ -148,20 +148,25 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       }
 
       let now = Date()
-      let start = Calendar.current.date(byAdding: .day, value: -45, to: now) ?? now
-      let end = Calendar.current.date(byAdding: .day, value: 90, to: now) ?? now
+      let start = Calendar.current.date(byAdding: .day, value: -365, to: now) ?? now
+      let end = Calendar.current.date(byAdding: .day, value: 730, to: now) ?? now
       let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: ekCalendars)
       let ekEvents = eventStore.events(matching: predicate)
 
       var evList: [[String: Any]] = []
+      var seenIds = Set<String>()
       for ev in ekEvents {
+        let startMs = Int(ev.startDate.timeIntervalSince1970 * 1000)
+        let endMs = Int(ev.endDate.timeIntervalSince1970 * 1000)
+        let uniqueId = "ek_ev_\(ev.eventIdentifier ?? UUID().uuidString)_\(startMs)"
+        if !seenIds.insert(uniqueId).inserted { continue }
         evList.append([
-          "id": "ek_ev_\(ev.eventIdentifier ?? UUID().uuidString)",
+          "id": uniqueId,
           "calendarId": "ek_\(ev.calendar.calendarIdentifier)",
           "title": ev.title ?? "(제목 없음)",
           "isAllDay": ev.isAllDay,
-          "startAtMs": Int(ev.startDate.timeIntervalSince1970 * 1000),
-          "endAtMs": Int(ev.endDate.timeIntervalSince1970 * 1000),
+          "startAtMs": startMs,
+          "endAtMs": endMs,
           "location": ev.location ?? "",
           "notes": ev.notes ?? "",
         ])

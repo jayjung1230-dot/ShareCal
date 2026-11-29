@@ -1,2 +1,2 @@
-5ed57ceaa72420f058c825f40146d1a80e4e3ff2a40857cf102b472c7ffd848b  ShareCal-v1.0.0-android-test-adfree-arm64.apk
-2b25cc2b950ffa8eedc992436f3e08851265298a40bc48a09121ed452ff4d48d  ShareCal-v1.0.0-android-test-adfree-universal.apk
+975b368ad05c5bce09ea32708b6061db628e0ed3b9ece4ebe1ed97a4aad2087f  ShareCal-v1.0.0-android-test-adfree-arm64.apk
+b4b5b28fb3d1b77d8af16cd5d2e242ab4bef7146ba26f78a07ab9c4d0f0f1ea4  ShareCal-v1.0.0-android-test-adfree-universal.apk
