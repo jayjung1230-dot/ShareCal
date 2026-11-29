@@ -65,6 +65,14 @@ import UserNotifications
         let imageData = (args["imageBytes"] as? FlutterStandardTypedData)?.data
         Self.presentIOSShareSheet(text: text, imageData: imageData)
         result(true)
+      case "shareToTargetApp":
+        guard let args = call.arguments as? [String: Any],
+              let target = args["target"] as? String else {
+          result(false)
+          return
+        }
+        let imageData = (args["imageBytes"] as? FlutterStandardTypedData)?.data
+        Self.shareToIOSTargetApp(target: target, imageData: imageData, result: result)
       case "saveSecureValue":
         guard let args = call.arguments as? [String: Any],
               let key = args["key"] as? String,
@@ -116,6 +124,44 @@ import UserNotifications
         popover.permittedArrowDirections = []
       }
       topVC.present(activityVC, animated: true)
+    }
+  }
+
+  private static func shareToIOSTargetApp(
+    target: String,
+    imageData: Data?,
+    result: @escaping FlutterResult
+  ) {
+    DispatchQueue.main.async {
+      guard let data = imageData, !data.isEmpty else {
+        result(false)
+        return
+      }
+      let scheme: String
+      let pasteboardKey: String
+      switch target {
+      case "instagram_story":
+        scheme = "instagram-stories://share"
+        pasteboardKey = "com.instagram.sharedSticker.backgroundImage"
+      case "facebook_story":
+        scheme = "facebook-stories://share"
+        pasteboardKey = "com.facebook.sharedSticker.backgroundImage"
+      default:
+        result(false)
+        return
+      }
+      guard let url = URL(string: scheme), UIApplication.shared.canOpenURL(url) else {
+        result(false)
+        return
+      }
+      let pasteboardItems: [[String: Any]] = [[pasteboardKey: data]]
+      let options: [UIPasteboard.OptionsKey: Any] = [
+        .expirationDate: Date().addingTimeInterval(300)
+      ]
+      UIPasteboard.general.setItems(pasteboardItems, options: options)
+      UIApplication.shared.open(url, options: [:]) { success in
+        result(success)
+      }
     }
   }
 

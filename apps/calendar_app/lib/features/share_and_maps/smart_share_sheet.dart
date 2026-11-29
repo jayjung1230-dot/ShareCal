@@ -56,6 +56,7 @@ class _SmartShareSheetContent extends ConsumerStatefulWidget {
 
 class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent> {
   final GlobalKey _cardBoundaryKey = GlobalKey();
+  Uint8List? _cachedCardBytes;
   int _mode = 0; // 0: 지금 바로 공유, 1: 다회차 예약 공유
   bool _includeLocation = true;
   bool _includeMemo = true;
@@ -64,18 +65,22 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
 
   bool get _isTodoMode => widget.sourceTodo != null;
 
-  /// 카드 미리보기 위젯을 실제 고화질 PNG 이미지 바이트로 캡처
+  /// 카드 미리보기 위젯을 실제 고화질 PNG 이미지 바이트로 캡처 (예약 공유 탭 전환 후에도 캐시 폴백)
   Future<Uint8List?> _captureCardImageBytes() async {
     try {
       final ctx = _cardBoundaryKey.currentContext;
-      if (ctx == null) return null;
+      if (ctx == null) return _cachedCardBytes;
       final boundary = ctx.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null) return null;
+      if (boundary == null) return _cachedCardBytes;
       final image = await boundary.toImage(pixelRatio: 3.0);
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      return byteData?.buffer.asUint8List();
+      final bytes = byteData?.buffer.asUint8List();
+      if (bytes != null && bytes.isNotEmpty) {
+        _cachedCardBytes = bytes;
+      }
+      return bytes ?? _cachedCardBytes;
     } catch (_) {
-      return null;
+      return _cachedCardBytes;
     }
   }
 
@@ -86,6 +91,38 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
 
   // 구조화된 수신 대상 목록 (스토어 심사 및 오발송 방지를 위해 초기 더미 전화번호 없이 빈 목록으로 시작)
   final List<ScheduledShareRecipient> _draftRecipients = [];
+
+  /// 카드 PNG 상단 헤더에 표시할 정확한 일시/마감일 텍스트
+  String _buildCardHeaderDateText() {
+    if (_isTodoMode) {
+      final td = widget.sourceTodo!;
+      if (!_includeDueDate) return '마감일 할 일 (To-Do)';
+      final dateStr = DateFormat('yyyy. MM. dd (E)', 'ko_KR').format(td.dueDate);
+      return td.dueTime != null && td.dueTime!.isNotEmpty
+          ? '마감일 · $dateStr ${td.dueTime}'
+          : '마감일 · $dateStr';
+    }
+    final ev = widget.event;
+    if (ev.isAllDay) {
+      final startStr = DateFormat('yyyy. MM. dd (E)', 'ko_KR').format(ev.startAt);
+      if (ev.isMultiDay) {
+        final endStr = DateFormat('MM. dd (E)', 'ko_KR').format(ev.endAt);
+        return '$startStr ~ $endStr (종일)';
+      }
+      return '$startStr (종일)';
+    }
+    return '${DateFormat('yyyy. MM. dd (E) HH:mm', 'ko_KR').format(ev.startAt)} ~ ${DateFormat('HH:mm').format(ev.endAt)}';
+  }
+
+  /// 카드 PNG 본문 제목 (할 일 완료 상태 옵션 정확 반영)
+  String _buildCardTitleText() {
+    if (_isTodoMode) {
+      final td = widget.sourceTodo!;
+      final mark = _includeCompletionStatus ? (td.isCompleted ? '☑ ' : '☐ ') : '';
+      return '$mark${td.title}';
+    }
+    return widget.event.title;
+  }
 
   /// URL 없이 실제 일정/할 일의 전체 텍스트 내용만 깔끔하게 생성
   String _buildCopyableShareText({String? prefix}) {
@@ -654,14 +691,36 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
       return;
     }
 
-    // Android: 타깃 앱별 스토리(ADD_TO_STORY) · 피드(ADD_TO_FEED) · DM(ACTION_SEND) 전용 Intent 직접 호출
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && androidTarget != null) {
+    // Android 및 iOS 스토리 전용 Intent / Pasteboard 직접 호출
+    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final isIOS = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    if (androidTarget != null &&
+        (isAndroid ||
+            (isIOS &&
+                (androidTarget == 'instagram_story' ||
+                    androidTarget == 'facebook_story')))) {
       final openedDirect = await NativePlatformBridge.shareToTargetApp(
         target: androidTarget,
         text: text,
         imageBytes: imageBytes,
       );
-      if (openedDirect) return;
+      if (openedDirect) {
+        if (mounted &&
+            (androidTarget.startsWith('instagram_') ||
+                androidTarget.startsWith('facebook_'))) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              width: 360,
+              content: Text(
+                '$label 화면을 열었습니다. 본문 텍스트는 클립보드에 복사되어 붙여넣기할 수 있습니다.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+        return;
+      }
     }
 
     // 모바일(iOS/Android 폴백): 앱 설치 여부 확인
@@ -776,10 +835,16 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     }
 
     final notifier = ref.read(appStateProvider.notifier);
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final now = DateTime.now();
+    final nowMs = now.millisecondsSinceEpoch;
     int count = 0;
+    int skippedPast = 0;
 
     void addRound(String label, DateTime triggerAt, String msg) {
+      if (!triggerAt.isAfter(now)) {
+        skippedPast++;
+        return;
+      }
       notifier.saveScheduledShare(
         ScheduledShare(
           id: const Uuid().v4(),
@@ -816,12 +881,28 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
       );
     }
 
+    if (count == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          behavior: SnackBarBehavior.floating,
+          width: 340,
+          content: Text('선택한 예약 시점이 모두 이미 지났습니다. 미래 시점을 선택해 주세요.', textAlign: TextAlign.center),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
-        width: 340,
-        content: Text('$count회차 예약 공유 (${_draftRecipients.length}명) 저장됨', textAlign: TextAlign.center),
+        width: 360,
+        content: Text(
+          skippedPast > 0
+              ? '$count회차 예약 공유 저장됨 (이미 지난 $skippedPast개 시점 제외)'
+              : '$count회차 예약 공유 (${_draftRecipients.length}명) 저장됨',
+          textAlign: TextAlign.center,
+        ),
       ),
     );
   }
@@ -902,7 +983,14 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                 ButtonSegment(value: 1, label: Text('예약 공유 (다회차)'), icon: Icon(Icons.schedule_send_rounded)),
               ],
               selected: {_mode},
-              onSelectionChanged: (set) => setState(() => _mode = set.first),
+              onSelectionChanged: (set) async {
+                final nextMode = set.first;
+                if (nextMode == 1 && _mode == 0) {
+                  // 예약 공유 탭으로 전환하기 직전 최신 카드 PNG 이미지를 캐시해 [전송] 시 이미지 누락 방지
+                  await _captureCardImageBytes();
+                }
+                if (mounted) setState(() => _mode = nextMode);
+              },
             ),
             const SizedBox(height: 16),
             if (_mode == 0) ...[
@@ -925,7 +1013,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                         color: AppColors.primary,
                         child: Text(
-                          DateFormat('yyyy. MM. dd (E) HH:mm', 'ko_KR').format(widget.event.startAt),
+                          _buildCardHeaderDateText(),
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
                         ),
                       ),
@@ -935,7 +1023,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.event.title,
+                              _buildCardTitleText(),
                               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                             ),
                             if (_includeLocation && (widget.event.locationName?.isNotEmpty ?? false)) ...[
@@ -1006,7 +1094,6 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                               defaultTargetPlatform == TargetPlatform.windows)) ||
                       constraints.maxWidth >= 560;
                   final crossCount = isDesktopLayout ? 4 : 2;
-                  final aspect = isDesktopLayout ? 3.2 : 3.4;
 
                   final items = <_UniformShareButtonData>[
                     _UniformShareButtonData(
@@ -1073,15 +1160,18 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                     ),
                   ];
 
-                  return GridView.count(
+                  return GridView.builder(
                     padding: EdgeInsets.zero,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: crossCount,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: aspect,
-                    children: items.map((item) => _UniformShareButton(data: item)).toList(),
+                    itemCount: items.length,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: crossCount,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      mainAxisExtent: 48,
+                    ),
+                    itemBuilder: (_, i) => _UniformShareButton(data: items[i]),
                   );
                 },
               ),
@@ -1090,29 +1180,47 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                 '1. 공유 시점 다회차 예약 (나에게 알람 + 카드 발송)',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
               ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _roundWeekBefore,
-                onChanged: (v) => setState(() => _roundWeekBefore = v ?? false),
-                title: const Text('1주일 전 (D-7) 미리 공유'),
-                subtitle: const Text('인사말: 다가오는 일정을 미리 공유드립니다.'),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _roundDayBefore,
-                onChanged: (v) => setState(() => _roundDayBefore = v ?? true),
-                title: const Text('하루 전 (D-1) 리마인드 공유'),
-                subtitle: const Text('인사말: 내일 예정된 일정 잊지 마세요!'),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _roundTwoHoursBefore,
-                onChanged: (v) => setState(() => _roundTwoHoursBefore = v ?? true),
-                title: const Text('당일 2시간 전 최종 안내'),
-                subtitle: const Text('인사말: 오늘 곧 만나요! 시간과 장소를 확인해 주세요.'),
+              Builder(
+                builder: (context) {
+                  final now = DateTime.now();
+                  final weekPast = !widget.event.startAt.subtract(const Duration(days: 7)).isAfter(now);
+                  final dayPast = !widget.event.startAt.subtract(const Duration(days: 1)).isAfter(now);
+                  final twoHrPast = !widget.event.startAt.subtract(const Duration(hours: 2)).isAfter(now);
+                  return Column(
+                    children: [
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: weekPast ? false : _roundWeekBefore,
+                        onChanged: weekPast ? null : (v) => setState(() => _roundWeekBefore = v ?? false),
+                        title: const Text('1주일 전 (D-7) 미리 공유'),
+                        subtitle: Text(
+                          weekPast ? '이미 지난 시점입니다' : '인사말: 다가오는 일정을 미리 공유드립니다.',
+                        ),
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: dayPast ? false : _roundDayBefore,
+                        onChanged: dayPast ? null : (v) => setState(() => _roundDayBefore = v ?? true),
+                        title: const Text('하루 전 (D-1) 리마인드 공유'),
+                        subtitle: Text(
+                          dayPast ? '이미 지난 시점입니다' : '인사말: 내일 예정된 일정 잊지 마세요!',
+                        ),
+                      ),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        value: twoHrPast ? false : _roundTwoHoursBefore,
+                        onChanged: twoHrPast ? null : (v) => setState(() => _roundTwoHoursBefore = v ?? true),
+                        title: const Text('당일 2시간 전 최종 안내'),
+                        subtitle: Text(
+                          twoHrPast ? '이미 지난 시점입니다' : '인사말: 오늘 곧 만나요! 시간과 장소를 확인해 주세요.',
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               const Divider(height: 20),
 
@@ -1237,6 +1345,12 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                                   icon: const Icon(Icons.sms_rounded, size: 15),
                                   label: Text('문자 ${pendingSmsPhones.length}명 일괄'),
                                 ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: '예약 공유 삭제',
+                                icon: const Icon(Icons.delete_outline_rounded, size: 19, color: AppColors.coral),
+                                onPressed: () => ref.read(appStateProvider.notifier).deleteScheduledShare(s.id),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -1264,6 +1378,20 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                                     : () async {
                                         if (r.channel == 'sms' && (r.phone?.isNotEmpty ?? false)) {
                                           await _launchSmsWithPhones([r.phone!], prefix: s.customMessage);
+                                        } else if (!kIsWeb &&
+                                            defaultTargetPlatform == TargetPlatform.android &&
+                                            (r.channel == 'kakao' || r.channel == 'line')) {
+                                          final text = _buildCopyableShareText(prefix: s.customMessage);
+                                          final bytes = await _captureCardImageBytes();
+                                          await Clipboard.setData(ClipboardData(text: text));
+                                          final ok = await NativePlatformBridge.shareToTargetApp(
+                                            target: r.channel,
+                                            text: text,
+                                            imageBytes: bytes,
+                                          );
+                                          if (!ok) {
+                                            await _copyShareText(r.name, prefix: s.customMessage);
+                                          }
                                         } else {
                                           await _copyShareText(r.name, prefix: s.customMessage);
                                         }

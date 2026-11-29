@@ -897,15 +897,19 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  GridView.count(
+                  GridView.builder(
                     padding: EdgeInsets.zero,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 5,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 6,
-                    childAspectRatio: 1.05,
-                    children: CalendarStickerCatalog.stickers.map((st) {
+                    itemCount: CalendarStickerCatalog.stickers.length,
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 5,
+                      mainAxisSpacing: 6,
+                      crossAxisSpacing: 6,
+                      mainAxisExtent: 64,
+                    ),
+                    itemBuilder: (_, i) {
+                      final st = CalendarStickerCatalog.stickers[i];
                       final sel = _stickerId == st.id;
                       return InkWell(
                         borderRadius: BorderRadius.circular(12),
@@ -937,7 +941,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                           ),
                         ),
                       );
-                    }).toList(),
+                    },
                   ),
                 ],
               ),

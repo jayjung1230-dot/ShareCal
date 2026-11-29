@@ -1325,6 +1325,13 @@ class AppStateNotifier extends StateNotifier<AppState> {
     _saveToDisk();
   }
 
+  void deleteScheduledShare(String shareId) {
+    final next = state.scheduledShares.where((s) => s.id != shareId).toList();
+    state = state.copyWith(scheduledShares: next);
+    _saveToDisk();
+    NativePlatformBridge.cancelNotificationsByPrefix('share_$shareId');
+  }
+
   bool undoLatest([String? recordId]) {
     if (state.undoHistory.isEmpty) return false;
     final idx = recordId == null

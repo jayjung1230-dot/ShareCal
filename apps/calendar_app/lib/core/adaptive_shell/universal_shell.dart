@@ -470,52 +470,63 @@ class _SharedSpacesOverview extends ConsumerWidget {
           style: const TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: spec.isLarge ? 1040 : 880),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (!state.isGoogleLinked)
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: AppColors.amberSoft,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.amber),
-                  ),
-                  child: Text(
-                    l10n.t(
-                      '현재 로컬 전용 모드입니다. Google 계정을 연결하면 Google 공유 캘린더 기반으로 가족·커플·팀원과 일정 및 공동 할 일을 서버 없이 실시간 동기화할 수 있습니다.',
-                      'Currently in local-only mode. Link your Google account to sync shared family, couple, or team calendars in real time with zero developer servers.',
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          // 세로 모드에서는 1열 풀폭(글자 넘침 방지), 가로 모드 & 본문 780dp 이상에서만 2열 동적 높이 배치
+          final useTwoColumns =
+              spec.orientation == Orientation.landscape &&
+              constraints.maxWidth >= 780 &&
+              sharedCals.length > 1;
+          final maxContainerWidth = spec.isLarge ? 1040.0 : 880.0;
+
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxContainerWidth),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (!state.isGoogleLinked)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      margin: const EdgeInsets.only(bottom: 14),
+                      decoration: BoxDecoration(
+                        color: AppColors.amberSoft,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.amber),
+                      ),
+                      child: Text(
+                        l10n.t(
+                          '현재 로컬 전용 모드입니다. Google 계정을 연결하면 Google 공유 캘린더 기반으로 가족·커플·팀원과 일정 및 공동 할 일을 서버 없이 실시간 동기화할 수 있습니다.',
+                          'Currently in local-only mode. Link your Google account to sync shared family, couple, or team calendars in real time with zero developer servers.',
+                        ),
+                        style: const TextStyle(color: AppColors.amberDark, fontWeight: FontWeight.w600),
+                      ),
                     ),
-                    style: const TextStyle(color: AppColors.amberDark, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              if (spec.gridColumns >= 2 && sharedCals.length > 1)
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: sharedCals.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    mainAxisExtent: 86,
-                  ),
-                  itemBuilder: (_, i) => buildCalCard(sharedCals[i]),
-                )
-              else
-                ...sharedCals.map(
-                  (cal) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: buildCalCard(cal),
-                  ),
-                ),
-            ],
-          ),
-        ),
+                  if (useTwoColumns)
+                    LayoutBuilder(
+                      builder: (context, inner) {
+                        final colWidth = (inner.maxWidth - 12) / 2;
+                        return Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: sharedCals
+                              .map((cal) => SizedBox(width: colWidth, child: buildCalCard(cal)))
+                              .toList(),
+                        );
+                      },
+                    )
+                  else
+                    ...sharedCals.map(
+                      (cal) => Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: buildCalCard(cal),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
