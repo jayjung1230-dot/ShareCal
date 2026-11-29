@@ -176,6 +176,24 @@ class NativePlatformBridge {
     }
   }
 
+  /// Android SNS/메신저별 스토리·포스트·메시지 전용 Intent 직접 호출
+  static Future<bool> shareToTargetApp({
+    required String target,
+    required String text,
+    Uint8List? imageBytes,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<bool>('shareToTargetApp', {
+        'target': target,
+        'text': text,
+        'imageBytes': ?imageBytes,
+      });
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// OS 보안 저장소(iOS/macOS Keychain, Android Private Prefs)에 OAuth 토큰 안전 보관
   static Future<bool> saveSecureValue(String key, String value) async {
     try {

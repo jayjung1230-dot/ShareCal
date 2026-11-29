@@ -124,6 +124,13 @@ class MainActivity : FlutterActivity() {
                         shareTextAndOptionalImage(text, imageBytes)
                         result.success(true)
                     }
+                    "shareToTargetApp" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val target = args?.get("target")?.toString() ?: ""
+                        val text = args?.get("text")?.toString() ?: ""
+                        val imageBytes = args?.get("imageBytes") as? ByteArray
+                        result.success(shareToTargetApp(target, text, imageBytes))
+                    }
                     "saveSecureValue" -> {
                         val args = call.arguments as? Map<*, *>
                         val key = args?.get("key")?.toString() ?: ""
@@ -182,6 +189,141 @@ class MainActivity : FlutterActivity() {
             putExtra(Intent.EXTRA_TEXT, text)
         }
         startActivity(Intent.createChooser(fallbackIntent, "ShareCal 일정 공유"))
+    }
+
+    /// SNS/메신저 앱별 스토리 · 포스트 · 메시지 전용 Intent 직접 호출
+    private fun shareToTargetApp(target: String, text: String, imageBytes: ByteArray?): Boolean {
+        val packageNameForTarget = when {
+            target.startsWith("instagram_") -> "com.instagram.android"
+            target == "facebook_messenger" -> "com.facebook.orca"
+            target.startsWith("facebook_") -> "com.facebook.katana"
+            target.startsWith("threads_") -> "com.instagram.barcelona"
+            target.startsWith("x_") -> "com.twitter.android"
+            target == "kakao" -> "com.kakao.talk"
+            target == "line" -> "jp.naver.line.android"
+            else -> return false
+        }
+
+        if (!isPackageInstalled(packageNameForTarget)) {
+            return false
+        }
+
+        val cardUri = writeCardImageToCacheUri(imageBytes)
+
+        // 1) Instagram 스토리 (공식 ADD_TO_STORY Intent)
+        if (target == "instagram_story" && cardUri != null) {
+            val storyIntent = Intent("com.instagram.share.ADD_TO_STORY").apply {
+                setDataAndType(cardUri, "image/png")
+                `package` = "com.instagram.android"
+                putExtra("top_background_color", "#E1EDE1")
+                putExtra("bottom_background_color", "#CBD5E1")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            grantUriPermission("com.instagram.android", cardUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (tryStartActivity(storyIntent)) return true
+        }
+
+        // 2) Instagram 포스트(피드) (공식 ADD_TO_FEED 우선 -> ACTION_SEND image/png 폴백)
+        if (target == "instagram_post" && cardUri != null) {
+            val feedIntent = Intent("com.instagram.share.ADD_TO_FEED").apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, cardUri)
+                if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+                `package` = "com.instagram.android"
+                clipData = ClipData.newRawUri("ShareCal Card", cardUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            grantUriPermission("com.instagram.android", cardUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (tryStartActivity(feedIntent)) return true
+        }
+
+        // 3) Facebook 스토리 (공식 ADD_TO_STORY Intent)
+        if (target == "facebook_story" && cardUri != null) {
+            val fbStoryIntent = Intent("com.facebook.stories.ADD_TO_STORY").apply {
+                setDataAndType(cardUri, "image/png")
+                `package` = "com.facebook.katana"
+                putExtra("com.facebook.platform.extra.APPLICATION_ID", packageName)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            grantUriPermission("com.facebook.katana", cardUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (tryStartActivity(fbStoryIntent)) return true
+        }
+
+        // 4) 텍스트 중심 타깃(Instagram DM, Threads/X 텍스트 포스트, DM)
+        val preferTextOnly = target == "instagram_dm" ||
+            target == "threads_post" ||
+            target == "threads_dm" ||
+            target == "x_post" ||
+            target == "x_dm"
+
+        if (preferTextOnly) {
+            val textIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+                `package` = packageNameForTarget
+            }
+            if (tryStartActivity(textIntent)) return true
+        }
+
+        // 5) 이미지 + 텍스트 공유 (포스트, 카드 공유, Messenger, 카카오톡, LINE 등)
+        if (cardUri != null) {
+            val mediaIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, cardUri)
+                if (text.isNotBlank()) putExtra(Intent.EXTRA_TEXT, text)
+                `package` = packageNameForTarget
+                clipData = ClipData.newRawUri("ShareCal Card", cardUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            grantUriPermission(packageNameForTarget, cardUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (tryStartActivity(mediaIntent)) return true
+        }
+
+        // 6) 최후 폴백: 해당 패키지로 text/plain 직접 공유
+        val textFallback = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+            `package` = packageNameForTarget
+        }
+        return tryStartActivity(textFallback)
+    }
+
+    private fun writeCardImageToCacheUri(imageBytes: ByteArray?): android.net.Uri? {
+        if (imageBytes == null || imageBytes.isEmpty()) return null
+        return try {
+            val cardFile = File(cacheDir, "ShareCal_Card.png")
+            cardFile.writeBytes(imageBytes)
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", cardFile)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isPackageInstalled(pkg: String): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(pkg, 0)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun tryStartActivity(intent: Intent): Boolean {
+        return try {
+            if (intent.resolveActivity(packageManager) != null) {
+                startActivity(intent)
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /// 백그라운드/Doze 모드에서도 유지되는 AlarmManager 기반 로컬 알림 예약

@@ -407,6 +407,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'story':
             await _shareSocialWithWebFallback(
               label: 'Instagram 스크린(스토리)',
+              androidTarget: 'instagram_story',
               appScheme: 'instagram-stories://share',
               desktopWebUrl: 'https://www.instagram.com/',
               mobileWebUrl: 'https://www.instagram.com/',
@@ -415,6 +416,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'post':
             await _shareSocialWithWebFallback(
               label: 'Instagram 포스트(피드)',
+              androidTarget: 'instagram_post',
               appScheme: 'instagram://app',
               desktopWebUrl: 'https://www.instagram.com/',
               mobileWebUrl: 'https://www.instagram.com/',
@@ -423,6 +425,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'dm':
             await _shareSocialWithWebFallback(
               label: 'Instagram 메시지(DM)',
+              androidTarget: 'instagram_dm',
               appScheme: 'instagram://app',
               desktopWebUrl: 'https://www.instagram.com/direct/inbox/',
               mobileWebUrl: 'https://www.instagram.com/direct/inbox/',
@@ -468,6 +471,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'story':
             await _shareSocialWithWebFallback(
               label: 'Facebook 스토리',
+              androidTarget: 'facebook_story',
               appScheme: 'facebook-stories://share',
               desktopWebUrl: 'https://www.facebook.com/stories/create/',
               mobileWebUrl: 'https://m.facebook.com/',
@@ -476,6 +480,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'post':
             await _shareSocialWithWebFallback(
               label: 'Facebook 포스트',
+              androidTarget: 'facebook_post',
               appScheme: 'fb://',
               desktopWebUrl: 'https://www.facebook.com/',
               mobileWebUrl: 'https://m.facebook.com/',
@@ -484,6 +489,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'messenger':
             await _shareSocialWithWebFallback(
               label: 'Facebook Messenger',
+              androidTarget: 'facebook_messenger',
               appScheme: 'fb-messenger://',
               desktopWebUrl: 'https://www.messenger.com/',
               mobileWebUrl: 'https://www.messenger.com/',
@@ -527,14 +533,18 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
       onSelected: (choice) async {
         switch (choice) {
           case 'post':
-            await _launchChannel(
-              'https://www.threads.net/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
-              'Threads 포스트',
+            await _shareSocialWithWebFallback(
+              label: 'Threads 포스트',
+              androidTarget: 'threads_post',
+              appScheme: 'barcelona://',
+              desktopWebUrl: 'https://www.threads.net/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
+              mobileWebUrl: 'https://www.threads.net/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
             );
             break;
           case 'card':
             await _shareSocialWithWebFallback(
               label: 'Threads 카드 이미지',
+              androidTarget: 'threads_card',
               appScheme: 'barcelona://',
               desktopWebUrl: 'https://www.threads.net/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
               mobileWebUrl: 'https://www.threads.net/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
@@ -543,6 +553,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'dm':
             await _shareSocialWithWebFallback(
               label: 'Threads 메시지',
+              androidTarget: 'threads_dm',
               appScheme: 'barcelona://',
               desktopWebUrl: 'https://www.threads.net/',
               mobileWebUrl: 'https://www.threads.net/',
@@ -586,14 +597,18 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
       onSelected: (choice) async {
         switch (choice) {
           case 'post':
-            await _launchChannel(
-              'https://x.com/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
-              'X 포스트',
+            await _shareSocialWithWebFallback(
+              label: 'X 포스트',
+              androidTarget: 'x_post',
+              appScheme: 'twitter://',
+              desktopWebUrl: 'https://x.com/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
+              mobileWebUrl: 'https://x.com/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
             );
             break;
           case 'card':
             await _shareSocialWithWebFallback(
               label: 'X 카드 이미지',
+              androidTarget: 'x_card',
               appScheme: 'twitter://',
               desktopWebUrl: 'https://x.com/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
               mobileWebUrl: 'https://x.com/intent/post?text=${Uri.encodeComponent(_buildCopyableShareText())}',
@@ -602,6 +617,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           case 'dm':
             await _shareSocialWithWebFallback(
               label: 'X 메시지(DM)',
+              androidTarget: 'x_dm',
               appScheme: 'twitter://messages',
               desktopWebUrl: 'https://x.com/messages/compose',
               mobileWebUrl: 'https://x.com/messages/compose',
@@ -612,9 +628,10 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     );
   }
 
-  /// Instagram / Facebook: 데스크탑은 브라우저로 바로 열기(+텍스트 복사), 모바일은 앱 설치 시 OS 공유 시트 / 미설치 시 모바일 웹 열기
+  /// Instagram / Facebook / Threads / X: Android는 전용 Intent 직접 실행, iOS는 OS 공유 시트, 데스크탑·미설치 시 웹 폴백
   Future<void> _shareSocialWithWebFallback({
     required String label,
+    String? androidTarget,
     required String appScheme,
     required String desktopWebUrl,
     required String mobileWebUrl,
@@ -637,7 +654,17 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
       return;
     }
 
-    // 모바일(iOS/Android): 앱 설치 여부 확인
+    // Android: 타깃 앱별 스토리(ADD_TO_STORY) · 피드(ADD_TO_FEED) · DM(ACTION_SEND) 전용 Intent 직접 호출
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && androidTarget != null) {
+      final openedDirect = await NativePlatformBridge.shareToTargetApp(
+        target: androidTarget,
+        text: text,
+        imageBytes: imageBytes,
+      );
+      if (openedDirect) return;
+    }
+
+    // 모바일(iOS/Android 폴백): 앱 설치 여부 확인
     bool appInstalled = false;
     try {
       appInstalled = await canLaunchUrl(Uri.parse(appScheme));
@@ -660,11 +687,20 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     );
   }
 
-  /// 카카오톡: PC는 설치된 카톡 실행 또는 OS 공유, 모바일은 설치 시 OS 공유 시트(카드+텍스트) / 미설치 시 스토어 다운로드 안내
+  /// 카카오톡: Android는 카카오톡 채팅방 선택 화면으로 카드+텍스트 직접 전달, iOS는 OS 공유 시트, 미설치 시 스토어 안내
   Future<void> _shareKakaoSmart() async {
     final text = _buildCopyableShareText();
     final imageBytes = await _captureCardImageBytes();
     await Clipboard.setData(ClipboardData(text: text));
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final openedDirect = await NativePlatformBridge.shareToTargetApp(
+        target: 'kakao',
+        text: text,
+        imageBytes: imageBytes,
+      );
+      if (openedDirect) return;
+    }
 
     bool kakaoInstalled = false;
     try {
@@ -1010,10 +1046,23 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                     _UniformShareButtonData(
                       label: 'LINE',
                       icon: const BrandLogo(brand: 'line', size: 20),
-                      onTap: () => _launchChannel(
-                        'https://line.me/R/msg/text/?${Uri.encodeComponent(_buildCopyableShareText())}',
-                        'LINE',
-                      ),
+                      onTap: () async {
+                        final text = _buildCopyableShareText();
+                        final imageBytes = await _captureCardImageBytes();
+                        await Clipboard.setData(ClipboardData(text: text));
+                        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+                          final ok = await NativePlatformBridge.shareToTargetApp(
+                            target: 'line',
+                            text: text,
+                            imageBytes: imageBytes,
+                          );
+                          if (ok) return;
+                        }
+                        await _launchChannel(
+                          'https://line.me/R/msg/text/?${Uri.encodeComponent(text)}',
+                          'LINE',
+                        );
+                      },
                     ),
                     _UniformShareButtonData(
                       label: '텍스트+카드',
