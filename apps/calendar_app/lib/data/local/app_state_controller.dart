@@ -10,6 +10,7 @@ import '../../domain/calendar_engine/smart_suggestion_engine.dart';
 import '../../domain/calendar_engine/spanning_layout.dart';
 import '../../domain/models/calendar_models.dart';
 import '../../platform_bridges/native_bridge/native_platform_bridge.dart';
+import '../google_cloud/google_calendar_api_client.dart';
 import '../google_cloud/google_lww_client.dart';
 import '../google_cloud/google_oauth_service.dart';
 
@@ -1381,7 +1382,40 @@ class AppStateNotifier extends StateNotifier<AppState> {
     );
     state = state.copyWith(calendars: [...state.calendars, cal]);
     _saveToDisk();
+    _syncSharedCalendarToGoogleAsync(id);
     return id;
+  }
+
+  Future<void> _syncSharedCalendarToGoogleAsync(String calendarId) async {
+    final activeTokens = await GoogleOAuthService.ensureValidTokens(state.googleOAuthTokens);
+    if (!mounted || activeTokens == null || activeTokens.accessToken.isEmpty) return;
+    final cal = state.calendars.where((c) => c.id == calendarId).firstOrNull;
+    if (cal == null) return;
+
+    var gCalId = cal.googleCalendarId;
+    if (gCalId == null || gCalId.isEmpty) {
+      gCalId = await GoogleCalendarApiClient.createSecondaryCalendar(
+        accessToken: activeTokens.accessToken,
+        summary: cal.name,
+      );
+      if (!mounted || gCalId == null || gCalId.isEmpty) return;
+      state = state.copyWith(
+        calendars: state.calendars
+            .map((c) => c.id == calendarId ? c.copyWith(googleCalendarId: gCalId) : c)
+            .toList(),
+      );
+      await _saveToDisk();
+    }
+
+    for (final m in cal.members) {
+      if (m.role == SharedCalendarRole.owner) continue;
+      await GoogleCalendarApiClient.upsertAclRule(
+        accessToken: activeTokens.accessToken,
+        googleCalendarId: gCalId,
+        email: m.email,
+        role: m.role,
+      );
+    }
   }
 
   void inviteSharedMember(
@@ -1419,6 +1453,7 @@ class AppStateNotifier extends StateNotifier<AppState> {
     }).toList();
     state = state.copyWith(calendars: next);
     _saveToDisk();
+    _syncSharedCalendarToGoogleAsync(calendarId);
   }
 
   void updateSharedMemberRole(String calendarId, String email, SharedCalendarRole role) {
@@ -1434,9 +1469,12 @@ class AppStateNotifier extends StateNotifier<AppState> {
     }).toList();
     state = state.copyWith(calendars: next);
     _saveToDisk();
+    _syncSharedCalendarToGoogleAsync(calendarId);
   }
 
   void removeSharedMember(String calendarId, String email) {
+    final cal = state.calendars.where((c) => c.id == calendarId).firstOrNull;
+    final gCalId = cal?.googleCalendarId;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final next = state.calendars.map((c) {
       if (c.id != calendarId) return c;
@@ -1447,6 +1485,18 @@ class AppStateNotifier extends StateNotifier<AppState> {
     }).toList();
     state = state.copyWith(calendars: next);
     _saveToDisk();
+    if (gCalId != null && gCalId.isNotEmpty) {
+      () async {
+        final tokens = await GoogleOAuthService.ensureValidTokens(state.googleOAuthTokens);
+        if (tokens != null && tokens.accessToken.isNotEmpty) {
+          await GoogleCalendarApiClient.removeAclRule(
+            accessToken: tokens.accessToken,
+            googleCalendarId: gCalId,
+            email: email,
+          );
+        }
+      }();
+    }
   }
 
   void deleteSharedCalendar(String calendarId) {

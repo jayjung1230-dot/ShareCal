@@ -211,6 +211,21 @@ class NativePlatformBridge {
     }
   }
 
+  /// Android Google OAuth 브라우저 실행 후 커스텀 스킴 리다이렉트 URI 수신 대기
+  static Future<String?> launchOAuthAndWaitRedirect({
+    required String authUrl,
+    required String callbackScheme,
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>('launchOAuthAndWaitRedirect', {
+        'authUrl': authUrl,
+        'callbackScheme': callbackScheme,
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// OS 보안 저장소(iOS/macOS Keychain, Android Private Prefs)에 OAuth 토큰 안전 보관
   static Future<bool> saveSecureValue(String key, String value) async {
     try {

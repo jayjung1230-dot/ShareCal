@@ -32,6 +32,21 @@ class MainActivity : FlutterActivity() {
     private val requestNotifCode = 4103
     private var pendingContactsResult: MethodChannel.Result? = null
     private var pendingCalendarResult: MethodChannel.Result? = null
+    private var pendingOAuthResult: MethodChannel.Result? = null
+    private var pendingOAuthScheme: String? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val uri = intent.data
+        val expectedScheme = pendingOAuthScheme
+        if (uri != null && expectedScheme != null && uri.scheme == expectedScheme) {
+            val res = pendingOAuthResult
+            pendingOAuthResult = null
+            pendingOAuthScheme = null
+            res?.success(uri.toString())
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -138,6 +153,26 @@ class MainActivity : FlutterActivity() {
                         val phones = (args?.get("phones") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
                         val body = args?.get("body")?.toString() ?: ""
                         result.success(openSmsComposer(phones, body))
+                    }
+                    "launchOAuthAndWaitRedirect" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val authUrl = args?.get("authUrl")?.toString() ?: ""
+                        val scheme = args?.get("callbackScheme")?.toString() ?: ""
+                        if (authUrl.isEmpty() || scheme.isEmpty()) {
+                            result.success(null)
+                        } else {
+                            pendingOAuthResult?.success(null)
+                            pendingOAuthResult = result
+                            pendingOAuthScheme = scheme
+                            try {
+                                val browserIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(authUrl))
+                                startActivity(browserIntent)
+                            } catch (_: Exception) {
+                                pendingOAuthResult = null
+                                pendingOAuthScheme = null
+                                result.success(null)
+                            }
+                        }
                     }
                     "saveSecureValue" -> {
                         val args = call.arguments as? Map<*, *>

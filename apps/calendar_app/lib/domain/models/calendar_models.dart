@@ -75,6 +75,7 @@ class AppCalendar {
   final bool isAutoDeduplicated;
   final List<SharedCalendarMember> members;
   final String? shareInviteCode;
+  final String? googleCalendarId;
   final int updatedAtMs;
 
   const AppCalendar({
@@ -87,6 +88,7 @@ class AppCalendar {
     this.isAutoDeduplicated = false,
     this.members = const [],
     this.shareInviteCode,
+    this.googleCalendarId,
     required this.updatedAtMs,
   });
 
@@ -99,6 +101,7 @@ class AppCalendar {
     bool? isAutoDeduplicated,
     List<SharedCalendarMember>? members,
     String? shareInviteCode,
+    String? googleCalendarId,
     int? updatedAtMs,
   }) {
     return AppCalendar(
@@ -111,6 +114,7 @@ class AppCalendar {
       isAutoDeduplicated: isAutoDeduplicated ?? this.isAutoDeduplicated,
       members: members ?? this.members,
       shareInviteCode: shareInviteCode ?? this.shareInviteCode,
+      googleCalendarId: googleCalendarId ?? this.googleCalendarId,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }
@@ -125,6 +129,7 @@ class AppCalendar {
         'isAutoDeduplicated': isAutoDeduplicated,
         'members': members.map((m) => m.toJson()).toList(),
         'shareInviteCode': shareInviteCode,
+        'googleCalendarId': googleCalendarId,
         'updatedAtMs': updatedAtMs,
       };
 
@@ -144,6 +149,7 @@ class AppCalendar {
             .map(SharedCalendarMember.fromJson)
             .toList(),
         shareInviteCode: json['shareInviteCode'] as String?,
+        googleCalendarId: json['googleCalendarId'] as String?,
         updatedAtMs: json['updatedAtMs'] as int? ?? 0,
       );
 }

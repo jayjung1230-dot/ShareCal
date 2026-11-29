@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../platform_bridges/native_bridge/native_platform_bridge.dart';
 
 class GoogleOAuthTokens {
   final String accessToken;
@@ -58,11 +59,21 @@ class GoogleOAuthService {
   static const String clientSecret =
       String.fromEnvironment('GOOGLE_OAUTH_CLIENT_SECRET', defaultValue: '');
 
-  /// 비민감(Non-Sensitive) 권장 스코프: 이메일 프로필 + 앱 전용 숨김 폴더(appDataFolder)
+  /// 권장 스코프: 이메일 프로필 + 앱 전용 숨김 폴더(appDataFolder) + 공동 달력/일정(calendar)
   static const String defaultScopes =
-      'openid email profile https://www.googleapis.com/auth/drive.appdata';
+      'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar';
 
   static bool get isConfigured => clientId.trim().isNotEmpty;
+
+  /// Android/iOS Client ID(xxx.apps.googleusercontent.com) -> 역순 커스텀 스킴 산출
+  static String? reversedClientIdScheme(String rawClientId) {
+    final trimmed = rawClientId.trim();
+    const suffix = '.apps.googleusercontent.com';
+    if (!trimmed.endsWith(suffix)) return null;
+    final prefix = trimmed.substring(0, trimmed.length - suffix.length);
+    if (prefix.isEmpty) return null;
+    return 'com.googleusercontent.apps.$prefix';
+  }
 
   /// RFC 7636 PKCE code_verifier 생성 (URL-safe Base64)
   static String generateCodeVerifier() {
@@ -92,6 +103,11 @@ class GoogleOAuthService {
         success: false,
         message: '웹 환경에서는 네이티브 앱에서 Google 연동을 진행해 주세요.',
       );
+    }
+
+    // Android: Google 공식 역순 Client ID 커스텀 스킴 리다이렉트 + S256 PKCE
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return _signInAndroidCustomScheme();
     }
 
     HttpServer? server;
@@ -189,6 +205,77 @@ class GoogleOAuthService {
     } finally {
       await server?.close(force: true);
     }
+  }
+
+  /// Android 전용 Google OAuth 2.0 PKCE 로그인 (`com.googleusercontent.apps.<id>:/oauth2redirect`)
+  static Future<GoogleSignInOutcome> _signInAndroidCustomScheme() async {
+    final scheme = reversedClientIdScheme(clientId);
+    if (scheme == null) {
+      return const GoogleSignInOutcome(
+        success: false,
+        message: 'Android Google OAuth Client ID 형식이 올바르지 않습니다.',
+      );
+    }
+    final redirectUri = '$scheme:/oauth2redirect';
+    final verifier = generateCodeVerifier();
+    final challenge = computeS256Challenge(verifier);
+    final stateToken = generateCodeVerifier().substring(0, 16);
+
+    final authUri = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+      'client_id': clientId.trim(),
+      'redirect_uri': redirectUri,
+      'response_type': 'code',
+      'scope': defaultScopes,
+      'code_challenge': challenge,
+      'code_challenge_method': 'S256',
+      'access_type': 'offline',
+      'prompt': 'consent select_account',
+      'state': stateToken,
+    });
+
+    final returnedUrl = await NativePlatformBridge.launchOAuthAndWaitRedirect(
+      authUrl: authUri.toString(),
+      callbackScheme: scheme,
+    ).timeout(const Duration(minutes: 2), onTimeout: () => null);
+
+    if (returnedUrl == null || returnedUrl.isEmpty) {
+      return const GoogleSignInOutcome(
+        success: false,
+        message: 'Google 로그인이 취소되었거나 시간이 초과되었습니다.',
+      );
+    }
+
+    final parsed = Uri.tryParse(returnedUrl);
+    final returnedState = parsed?.queryParameters['state'];
+    final authCode = parsed?.queryParameters['code'];
+    final error = parsed?.queryParameters['error'];
+
+    if (error != null || authCode == null || authCode.isEmpty || returnedState != stateToken) {
+      return const GoogleSignInOutcome(
+        success: false,
+        message: 'Google 로그인 승인에 실패했습니다. 테스트 사용자 등록 여부를 확인해 주세요.',
+      );
+    }
+
+    final tokens = await _exchangeCodeForTokens(
+      code: authCode,
+      redirectUri: redirectUri,
+      codeVerifier: verifier,
+    );
+    if (tokens == null) {
+      return const GoogleSignInOutcome(
+        success: false,
+        message: 'Google 인증 토큰 발급에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+      );
+    }
+
+    return GoogleSignInOutcome(
+      success: true,
+      tokens: tokens,
+      message: tokens.email != null
+          ? '${tokens.email} 계정이 연결되었습니다.'
+          : 'Google 계정이 연결되었습니다.',
+    );
   }
 
   /// 만료된 Access Token을 Refresh Token으로 백그라운드 무음 갱신 (재로그인 불필요)
