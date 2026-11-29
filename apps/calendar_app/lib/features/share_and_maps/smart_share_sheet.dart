@@ -62,6 +62,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
   bool _includeMemo = true;
   bool _includeDueDate = true;
   bool _includeCompletionStatus = true;
+  bool _includeGoogleCalendarLink = true;
 
   bool get _isTodoMode => widget.sourceTodo != null;
 
@@ -124,7 +125,73 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     return widget.event.title;
   }
 
-  /// URL 없이 실제 일정/할 일의 전체 텍스트 내용만 깔끔하게 생성
+  /// 수신자가 원탭으로 본인 Google 캘린더에 등록할 수 있는 무서버 공식 링크 생성
+  String _buildGoogleCalendarAddUrl() {
+    String fmtUtc(DateTime dt) {
+      final u = dt.toUtc();
+      String p2(int n) => n.toString().padLeft(2, '0');
+      return '${u.year}${p2(u.month)}${p2(u.day)}T${p2(u.hour)}${p2(u.minute)}${p2(u.second)}Z';
+    }
+
+    String fmtDay(DateTime dt) {
+      String p2(int n) => n.toString().padLeft(2, '0');
+      return '${dt.year}${p2(dt.month)}${p2(dt.day)}';
+    }
+
+    late final String title;
+    late final String datesParam;
+    String? location;
+    String? details;
+
+    if (_isTodoMode) {
+      final td = widget.sourceTodo!;
+      title = '[할 일] ${td.title}';
+      if (td.dueTime != null && td.dueTime!.contains(':')) {
+        final parts = td.dueTime!.split(':');
+        final h = int.tryParse(parts[0]) ?? 9;
+        final m = int.tryParse(parts[1]) ?? 0;
+        final start = DateTime(td.dueDate.year, td.dueDate.month, td.dueDate.day, h, m);
+        datesParam = '${fmtUtc(start)}/${fmtUtc(start.add(const Duration(hours: 1)))}';
+      } else {
+        final start = DateTime(td.dueDate.year, td.dueDate.month, td.dueDate.day);
+        datesParam = '${fmtDay(start)}/${fmtDay(start.add(const Duration(days: 1)))}';
+      }
+      if (_includeMemo && (td.memo?.isNotEmpty ?? false)) {
+        details = td.memo;
+      }
+    } else {
+      final ev = widget.event;
+      title = ev.title;
+      if (ev.isAllDay) {
+        final start = DateTime(ev.startAt.year, ev.startAt.month, ev.startAt.day);
+        final endExclusive = DateTime(ev.endAt.year, ev.endAt.month, ev.endAt.day)
+            .add(const Duration(days: 1));
+        datesParam = '${fmtDay(start)}/${fmtDay(endExclusive)}';
+      } else {
+        final end = ev.endAt.isAfter(ev.startAt)
+            ? ev.endAt
+            : ev.startAt.add(const Duration(hours: 1));
+        datesParam = '${fmtUtc(ev.startAt)}/${fmtUtc(end)}';
+      }
+      if (_includeLocation && (ev.locationName?.isNotEmpty ?? false)) {
+        location = ev.locationName;
+      }
+      if (_includeMemo && (ev.description?.isNotEmpty ?? false)) {
+        details = HtmlDescriptionCleaner.clean(ev.description);
+      }
+    }
+
+    final query = <String, String>{
+      'action': 'TEMPLATE',
+      'text': title,
+      'dates': datesParam,
+      if (location != null && location.isNotEmpty) 'location': location,
+      if (details != null && details.isNotEmpty) 'details': details,
+    };
+    return Uri.https('calendar.google.com', '/calendar/render', query).toString();
+  }
+
+  /// URL 없이 실제 일정/할 일의 전체 텍스트 내용만 깔끔하게 생성 (+ 선택 시 Google 캘린더 바로 추가 링크 포함)
   String _buildCopyableShareText({String? prefix}) {
     final fmt = DateFormat('yyyy.MM.dd (E) HH:mm', 'ko_KR');
     final buf = StringBuffer();
@@ -143,6 +210,11 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
       if (_includeMemo && (td.memo?.isNotEmpty ?? false)) {
         buf.writeln('• 내용: ${td.memo}');
       }
+      if (_includeGoogleCalendarLink) {
+        buf.writeln('');
+        buf.writeln('📅 Google 캘린더에 바로 추가:');
+        buf.writeln(_buildGoogleCalendarAddUrl());
+      }
       return buf.toString().trimRight();
     }
 
@@ -157,6 +229,11 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     }
     if (_includeMemo && (widget.event.description?.isNotEmpty ?? false)) {
       buf.writeln('• 메모:\n${HtmlDescriptionCleaner.clean(widget.event.description)}');
+    }
+    if (_includeGoogleCalendarLink) {
+      buf.writeln('');
+      buf.writeln('📅 Google 캘린더에 바로 추가:');
+      buf.writeln(_buildGoogleCalendarAddUrl());
     }
     return buf.toString().trimRight();
   }
@@ -1082,6 +1159,11 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                     label: const Text('메모 포함'),
                     selected: _includeMemo,
                     onSelected: (v) => setState(() => _includeMemo = v),
+                  ),
+                  FilterChip(
+                    label: const Text('구글 캘린더 링크 포함'),
+                    selected: _includeGoogleCalendarLink,
+                    onSelected: (v) => setState(() => _includeGoogleCalendarLink = v),
                   ),
                 ],
               ),

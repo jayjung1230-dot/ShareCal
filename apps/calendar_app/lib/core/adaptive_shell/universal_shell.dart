@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/swipe_to_delete.dart';
 import '../../data/local/app_state_controller.dart';
 import '../../features/calendar/event_editor_dialog.dart';
 import '../../features/calendar/month_calendar_view.dart';
@@ -392,7 +393,7 @@ class _DesktopSidebar extends ConsumerWidget {
             const SizedBox(height: 6),
             Expanded(
               child: ListView(
-                children: state.calendars.map((c) {
+                children: ([...state.calendars]..sort((a, b) => compareHangulThenAlpha(a.name, b.name))).map((c) {
                   return CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,

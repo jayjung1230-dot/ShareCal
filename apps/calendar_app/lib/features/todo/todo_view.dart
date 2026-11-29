@@ -5,6 +5,7 @@ import '../../core/adaptive_shell/adaptive_layout.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/calendar_stickers.dart';
+import '../../core/widgets/swipe_to_delete.dart';
 import '../../data/local/app_state_controller.dart';
 import '../calendar/calendar_context_menu.dart';
 import '../calendar/event_editor_dialog.dart';
@@ -33,14 +34,19 @@ class TodoTabView extends ConsumerWidget {
       final emphColor = Color(
         td.emphasisColorValue ?? CalendarStickerCatalog.defaultMustKeepColorValue,
       );
-      return CalendarContextTrigger(
-        onOpenMenu: (pos) => showTodoContextMenu(
-          context: context,
-          ref: ref,
-          todo: td,
-          globalPosition: pos,
-        ),
-        child: Card(
+      return SwipeToDeleteWrapper(
+        dismissKey: ValueKey('swipe_todo_active_${td.id}'),
+        itemTitle: td.title,
+        isTodo: true,
+        onConfirmedDelete: () => notifier.deleteTodo(td.id),
+        child: CalendarContextTrigger(
+          onOpenMenu: (pos) => showTodoContextMenu(
+            context: context,
+            ref: ref,
+            todo: td,
+            globalPosition: pos,
+          ),
+          child: Card(
           margin: const EdgeInsets.only(bottom: 10),
           shape: td.isMustKeep
               ? RoundedRectangleBorder(
@@ -165,23 +171,31 @@ class TodoTabView extends ConsumerWidget {
             ),
           ),
         ),
+        ),
       );
     }).toList();
 
     final doneWidgets = doneTodos
-        .map((td) => Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                leading: Checkbox(
-                  value: true,
-                  onChanged: (_) => notifier.toggleTodoCompleted(td.id),
-                ),
-                title: Text(
-                  td.title,
-                  style: const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.grey),
-                ),
-                subtitle: Text(
-                  '${l10n.t('마감일', 'Due')}: ${DateFormat('yyyy.MM.dd').format(td.dueDate)} · ${l10n.t('완료되어 잔여 알림 종료됨', 'Completed · reminders cleared')}',
+        .map((td) => SwipeToDeleteWrapper(
+              dismissKey: ValueKey('swipe_todo_done_${td.id}'),
+              itemTitle: td.title,
+              isTodo: true,
+              backgroundMargin: const EdgeInsets.only(bottom: 8),
+              onConfirmedDelete: () => notifier.deleteTodo(td.id),
+              child: Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: Checkbox(
+                    value: true,
+                    onChanged: (_) => notifier.toggleTodoCompleted(td.id),
+                  ),
+                  title: Text(
+                    td.title,
+                    style: const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.grey),
+                  ),
+                  subtitle: Text(
+                    '${l10n.t('마감일', 'Due')}: ${DateFormat('yyyy.MM.dd').format(td.dueDate)} · ${l10n.t('완료되어 잔여 알림 종료됨', 'Completed · reminders cleared')}',
+                  ),
                 ),
               ),
             ))

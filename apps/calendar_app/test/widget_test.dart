@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:calendar_app/core/adaptive_shell/adaptive_layout.dart';
 import 'package:calendar_app/core/l10n/app_l10n.dart';
+import 'package:calendar_app/core/widgets/swipe_to_delete.dart';
 import 'package:calendar_app/core/utils/html_description_cleaner.dart';
 import 'package:calendar_app/data/google_cloud/google_oauth_service.dart';
 import 'package:calendar_app/data/local/app_state_controller.dart';
@@ -486,5 +487,11 @@ void main() {
     // 7) Dynamic calendar cell item density scaling
     expect(AdaptiveLayoutSpec.maxSingleEventsForRowHeight(72, 26), 1);
     expect(AdaptiveLayoutSpec.maxSingleEventsForRowHeight(140, 26), 4);
+  });
+
+  test('compareHangulThenAlpha sorts Hangul 가나다 first, then English A-Z, then numbers/symbols', () {
+    final names = ['Work', '가족 달력', '123 프로젝트', 'apple', '개인 일정', 'Beta', '대한민국 공휴일'];
+    names.sort(compareHangulThenAlpha);
+    expect(names, ['가족 달력', '개인 일정', '대한민국 공휴일', 'apple', 'Beta', 'Work', '123 프로젝트']);
   });
 }

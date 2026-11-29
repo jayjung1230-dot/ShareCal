@@ -7,6 +7,7 @@ import '../../core/adaptive_shell/adaptive_layout.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/brand_logos.dart';
+import '../../core/widgets/swipe_to_delete.dart';
 import '../../data/local/app_state_controller.dart';
 import '../../platform_bridges/native_bridge/native_platform_bridge.dart';
 
@@ -355,7 +356,7 @@ class MoreAndReportsView extends ConsumerWidget {
                       ),
                     ),
                   const SizedBox(height: 8),
-                  ...state.calendars.map((c) => CheckboxListTile(
+                  ...([...state.calendars]..sort((a, b) => compareHangulThenAlpha(a.name, b.name))).map((c) => CheckboxListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         value: c.isVisible && !c.isAutoDeduplicated,

@@ -6,6 +6,7 @@ import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/html_description_cleaner.dart';
 import '../../core/widgets/calendar_stickers.dart';
+import '../../core/widgets/swipe_to_delete.dart';
 import '../../data/local/app_state_controller.dart';
 import '../../domain/calendar_engine/reminder_scheduler.dart';
 import '../../domain/calendar_engine/smart_suggestion_engine.dart';
@@ -1442,14 +1443,19 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                 final emphColor = Color(
                   ev.emphasisColorValue ?? CalendarStickerCatalog.defaultMustKeepColorValue,
                 );
-                return CalendarContextTrigger(
-                  onOpenMenu: (pos) => showEventContextMenu(
-                    context: context,
-                    ref: ref,
-                    event: ev,
-                    globalPosition: pos,
-                  ),
-                  child: Card(
+                return SwipeToDeleteWrapper(
+                  dismissKey: ValueKey('swipe_day_ev_${ev.id}'),
+                  itemTitle: ev.title,
+                  isTodo: false,
+                  onConfirmedDelete: () => notifier.deleteEvent(ev.id),
+                  child: CalendarContextTrigger(
+                    onOpenMenu: (pos) => showEventContextMenu(
+                      context: context,
+                      ref: ref,
+                      event: ev,
+                      globalPosition: pos,
+                    ),
+                    child: Card(
                     margin: const EdgeInsets.only(bottom: 10),
                     color: ev.isMustKeep
                         ? (isDark ? emphColor.withValues(alpha: 0.16) : const Color(0xFFFFFBEB))
@@ -1643,6 +1649,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                     ),
                   ),
                   ),
+                  ),
                 );
               }),
               const SizedBox(height: 16),
@@ -1666,7 +1673,13 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                 ],
               ),
               ...dayTodos.map((td) {
-                return Card(
+                return SwipeToDeleteWrapper(
+                  dismissKey: ValueKey('swipe_day_td_${td.id}'),
+                  itemTitle: td.title,
+                  isTodo: true,
+                  backgroundMargin: const EdgeInsets.only(bottom: 8),
+                  onConfirmedDelete: () => notifier.deleteTodo(td.id),
+                  child: Card(
                   margin: const EdgeInsets.only(bottom: 8),
                   child: ListTile(
                     leading: Checkbox(
@@ -1730,6 +1743,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                         ),
                       ],
                     ),
+                  ),
                   ),
                 );
               }),
