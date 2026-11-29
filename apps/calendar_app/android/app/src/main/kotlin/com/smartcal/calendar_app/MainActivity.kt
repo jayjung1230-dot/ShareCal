@@ -1,22 +1,26 @@
 package com.smartcal.calendar_app
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.TimeZone
 
 class MainActivity : FlutterActivity() {
     private val contactsChannelName = "com.smartcal/contacts"
@@ -26,8 +30,6 @@ class MainActivity : FlutterActivity() {
     private val requestNotifCode = 4103
     private var pendingContactsResult: MethodChannel.Result? = null
     private var pendingCalendarResult: MethodChannel.Result? = null
-    private val scheduledRunnables = mutableMapOf<String, Runnable>()
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -69,6 +71,23 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+                    "createDeviceEvent" -> {
+                        val args = call.arguments as? Map<*, *>
+                        if (args == null) {
+                            result.success(false)
+                        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR)
+                            != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+                                requestCalendarCode
+                            )
+                            result.success(false)
+                        } else {
+                            result.success(writeDeviceCalendarEvent(args))
+                        }
+                    }
                     "scheduleLocalNotification" -> {
                         val args = call.arguments as? Map<*, *>
                         val id = args?.get("id")?.toString() ?: System.currentTimeMillis().toString()
@@ -85,29 +104,24 @@ class MainActivity : FlutterActivity() {
                                 requestNotifCode
                             )
                         }
-                        scheduleNotification(id, title, body, delaySec)
+                        schedulePersistentAlarm(id, title, body, delaySec)
                         result.success(true)
                     }
                     "cancelNotificationsByPrefix" -> {
                         val args = call.arguments as? Map<*, *>
                         val prefix = args?.get("prefix")?.toString() ?: ""
-                        cancelNotificationsByPrefix(prefix)
+                        cancelAlarmsByPrefix(prefix)
                         result.success(true)
                     }
                     "cancelAllNotifications" -> {
-                        scheduledRunnables.values.forEach { mainHandler.removeCallbacks(it) }
-                        scheduledRunnables.clear()
-                        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
+                        cancelAllAlarms()
                         result.success(true)
                     }
                     "shareNative" -> {
                         val args = call.arguments as? Map<*, *>
                         val text = args?.get("text")?.toString() ?: ""
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, text)
-                        }
-                        startActivity(Intent.createChooser(sendIntent, "일정 공유하기"))
+                        val imageBytes = args?.get("imageBytes") as? ByteArray
+                        shareTextAndOptionalImage(text, imageBytes)
                         result.success(true)
                     }
                     "saveSecureValue" -> {
@@ -136,37 +150,191 @@ class MainActivity : FlutterActivity() {
             }
     }
 
-    private fun scheduleNotification(id: String, title: String, body: String, delaySeconds: Double) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "smartcal_reminders"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(channelId, "일정 및 할 일 미리 알림", NotificationManager.IMPORTANCE_HIGH)
-            nm.createNotificationChannel(ch)
+    /// 스마트 카드 PNG 이미지 + 텍스트 동시 네이티브 공유 (FileProvider)
+    private fun shareTextAndOptionalImage(text: String, imageBytes: ByteArray?) {
+        try {
+            if (imageBytes != null && imageBytes.isNotEmpty()) {
+                val cardFile = File(cacheDir, "ShareCal_Card.png")
+                cardFile.writeBytes(imageBytes)
+                val uri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    cardFile
+                )
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    if (text.isNotBlank()) {
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    clipData = ClipData.newRawUri("ShareCal Card", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(sendIntent, "ShareCal 일정 공유"))
+                return
+            }
+        } catch (_: Exception) {
+            // 이미지 공유 실패 시 텍스트 공유로 안전 폴백
         }
-        scheduledRunnables.remove(id)?.let { mainHandler.removeCallbacks(it) }
-        val runnable = Runnable {
-            scheduledRunnables.remove(id)
-            val notif = NotificationCompat.Builder(this, channelId)
-                .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(id.hashCode(), notif)
+
+        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
         }
-        scheduledRunnables[id] = runnable
-        mainHandler.postDelayed(runnable, (delaySeconds * 1000.0).toLong().coerceAtLeast(500L))
+        startActivity(Intent.createChooser(fallbackIntent, "ShareCal 일정 공유"))
     }
 
-    private fun cancelNotificationsByPrefix(prefix: String) {
-        if (prefix.isEmpty()) return
+    /// 백그라운드/Doze 모드에서도 유지되는 AlarmManager 기반 로컬 알림 예약
+    private fun schedulePersistentAlarm(id: String, title: String, body: String, delaySeconds: Double) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val keys = scheduledRunnables.keys.filter { it.startsWith(prefix) }
-        for (k in keys) {
-            scheduledRunnables.remove(k)?.let { mainHandler.removeCallbacks(it) }
-            nm.cancel(k.hashCode())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                ReminderReceiver.CHANNEL_ID,
+                "일정 및 할 일 미리 알림",
+                NotificationManager.IMPORTANCE_HIGH
+            )
+            nm.createNotificationChannel(ch)
         }
+
+        val triggerAtMs = System.currentTimeMillis() + (delaySeconds * 1000.0).toLong().coerceAtLeast(500L)
+        val intent = Intent(this, ReminderReceiver::class.java).apply {
+            putExtra(ReminderReceiver.EXTRA_ID, id)
+            putExtra(ReminderReceiver.EXTRA_TITLE, title)
+            putExtra(ReminderReceiver.EXTRA_BODY, body)
+        }
+        val pi = PendingIntent.getBroadcast(
+            this,
+            id.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+
+        val prefs = getSharedPreferences(ReminderReceiver.PREFS_ALARMS, Context.MODE_PRIVATE)
+        val stored = prefs.getStringSet(ReminderReceiver.KEY_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        stored.add(id)
+        prefs.edit().putStringSet(ReminderReceiver.KEY_IDS, stored).apply()
+    }
+
+    private fun cancelAlarmsByPrefix(prefix: String) {
+        if (prefix.isEmpty()) return
+        val prefs = getSharedPreferences(ReminderReceiver.PREFS_ALARMS, Context.MODE_PRIVATE)
+        val stored = prefs.getStringSet(ReminderReceiver.KEY_IDS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val matched = stored.filter { it.startsWith(prefix) }
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        for (id in matched) {
+            val intent = Intent(this, ReminderReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(
+                this,
+                id.hashCode(),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            }
+            nm.cancel(id.hashCode())
+            stored.remove(id)
+        }
+        prefs.edit().putStringSet(ReminderReceiver.KEY_IDS, stored).apply()
+    }
+
+    private fun cancelAllAlarms() {
+        val prefs = getSharedPreferences(ReminderReceiver.PREFS_ALARMS, Context.MODE_PRIVATE)
+        val stored = prefs.getStringSet(ReminderReceiver.KEY_IDS, emptySet()) ?: emptySet()
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        for (id in stored) {
+            val intent = Intent(this, ReminderReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(
+                this,
+                id.hashCode(),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            }
+        }
+        nm.cancelAll()
+        prefs.edit().remove(ReminderReceiver.KEY_IDS).apply()
+    }
+
+    /// 안드로이드 기기 기본 달력(CalendarContract)에 새 일정 및 미리 알림 역저장
+    private fun writeDeviceCalendarEvent(args: Map<*, *>): Boolean {
+        try {
+            val targetCalId = findPrimaryWritableCalendarId() ?: return false
+            val title = args["title"]?.toString()?.takeIf { it.isNotBlank() } ?: "(제목 없음)"
+            val isAllDay = args["isAllDay"] as? Boolean ?: false
+            val startAtMs = (args["startAtMs"] as? Number)?.toLong() ?: System.currentTimeMillis()
+            val rawEndMs = (args["endAtMs"] as? Number)?.toLong() ?: (startAtMs + 3600_000L)
+            val endAtMs = if (rawEndMs <= startAtMs) startAtMs + 3600_000L else rawEndMs
+            val location = args["location"]?.toString() ?: ""
+            val notes = args["notes"]?.toString() ?: ""
+
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, targetCalId)
+                put(CalendarContract.Events.TITLE, title)
+                put(CalendarContract.Events.ALL_DAY, if (isAllDay) 1 else 0)
+                put(CalendarContract.Events.DTSTART, startAtMs)
+                put(CalendarContract.Events.DTEND, endAtMs)
+                put(CalendarContract.Events.EVENT_TIMEZONE, TimeZone.getDefault().id)
+                if (location.isNotBlank()) put(CalendarContract.Events.EVENT_LOCATION, location)
+                if (notes.isNotBlank()) put(CalendarContract.Events.DESCRIPTION, notes)
+            }
+
+            val insertedUri = contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                ?: return false
+            val eventId = insertedUri.lastPathSegment?.toLongOrNull()
+
+            val reminders = args["reminderMinutes"] as? List<*>
+            if (eventId != null && reminders != null) {
+                for (rem in reminders) {
+                    val mins = (rem as? Number)?.toInt() ?: continue
+                    val remValues = ContentValues().apply {
+                        put(CalendarContract.Reminders.EVENT_ID, eventId)
+                        put(CalendarContract.Reminders.MINUTES, mins.coerceAtLeast(0))
+                        put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                    }
+                    contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, remValues)
+                }
+            }
+            return true
+        } catch (_: Exception) {
+            return false
+        }
+    }
+
+    private fun findPrimaryWritableCalendarId(): Long? {
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
+        )
+        var fallbackId: Long? = null
+        val cursor = contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
+            arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),
+            null
+        )
+        cursor?.use {
+            while (it.moveToNext()) {
+                val id = it.getLong(0)
+                val isPrimary = !it.isNull(1) && it.getInt(1) == 1
+                if (isPrimary) return id
+                if (fallbackId == null) fallbackId = id
+            }
+        }
+        return fallbackId
     }
 
     private fun readDeviceCalendarsAndEvents(): Map<String, Any> {
