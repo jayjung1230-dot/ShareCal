@@ -9,6 +9,62 @@ enum CalendarSourceType {
   androidContract,
 }
 
+enum SharedCalendarRole {
+  owner,
+  writer,
+  reader,
+}
+
+class SharedCalendarMember {
+  final String email;
+  final String displayName;
+  final SharedCalendarRole role;
+  final int invitedAtMs;
+  final bool isAccepted;
+
+  const SharedCalendarMember({
+    required this.email,
+    required this.displayName,
+    required this.role,
+    required this.invitedAtMs,
+    this.isAccepted = false,
+  });
+
+  SharedCalendarMember copyWith({
+    String? displayName,
+    SharedCalendarRole? role,
+    bool? isAccepted,
+  }) {
+    return SharedCalendarMember(
+      email: email,
+      displayName: displayName ?? this.displayName,
+      role: role ?? this.role,
+      invitedAtMs: invitedAtMs,
+      isAccepted: isAccepted ?? this.isAccepted,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'email': email,
+        'displayName': displayName,
+        'role': role.name,
+        'invitedAtMs': invitedAtMs,
+        'isAccepted': isAccepted,
+      };
+
+  factory SharedCalendarMember.fromJson(Map<String, dynamic> json) =>
+      SharedCalendarMember(
+        email: json['email'] as String,
+        displayName: (json['displayName'] as String?) ?? (json['email'] as String),
+        role: SharedCalendarRole.values.firstWhere(
+          (r) => r.name == json['role'],
+          orElse: () => SharedCalendarRole.writer,
+        ),
+        invitedAtMs: json['invitedAtMs'] as int? ?? 0,
+        isAccepted: json['isAccepted'] as bool? ?? false,
+      );
+}
+
 class AppCalendar {
   final String id;
   final String name;
@@ -17,6 +73,8 @@ class AppCalendar {
   final int colorValue;
   final bool isVisible;
   final bool isAutoDeduplicated;
+  final List<SharedCalendarMember> members;
+  final String? shareInviteCode;
   final int updatedAtMs;
 
   const AppCalendar({
@@ -27,6 +85,8 @@ class AppCalendar {
     required this.colorValue,
     this.isVisible = true,
     this.isAutoDeduplicated = false,
+    this.members = const [],
+    this.shareInviteCode,
     required this.updatedAtMs,
   });
 
@@ -34,8 +94,11 @@ class AppCalendar {
 
   AppCalendar copyWith({
     String? name,
+    int? colorValue,
     bool? isVisible,
     bool? isAutoDeduplicated,
+    List<SharedCalendarMember>? members,
+    String? shareInviteCode,
     int? updatedAtMs,
   }) {
     return AppCalendar(
@@ -43,9 +106,11 @@ class AppCalendar {
       name: name ?? this.name,
       sourceType: sourceType,
       accountEmail: accountEmail,
-      colorValue: colorValue,
+      colorValue: colorValue ?? this.colorValue,
       isVisible: isVisible ?? this.isVisible,
       isAutoDeduplicated: isAutoDeduplicated ?? this.isAutoDeduplicated,
+      members: members ?? this.members,
+      shareInviteCode: shareInviteCode ?? this.shareInviteCode,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }
@@ -58,6 +123,8 @@ class AppCalendar {
         'colorValue': colorValue,
         'isVisible': isVisible,
         'isAutoDeduplicated': isAutoDeduplicated,
+        'members': members.map((m) => m.toJson()).toList(),
+        'shareInviteCode': shareInviteCode,
         'updatedAtMs': updatedAtMs,
       };
 
@@ -72,6 +139,11 @@ class AppCalendar {
         colorValue: json['colorValue'] as int,
         isVisible: json['isVisible'] as bool? ?? true,
         isAutoDeduplicated: json['isAutoDeduplicated'] as bool? ?? false,
+        members: ((json['members'] as List?) ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(SharedCalendarMember.fromJson)
+            .toList(),
+        shareInviteCode: json['shareInviteCode'] as String?,
         updatedAtMs: json['updatedAtMs'] as int? ?? 0,
       );
 }

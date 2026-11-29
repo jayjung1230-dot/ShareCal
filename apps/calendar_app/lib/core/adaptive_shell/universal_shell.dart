@@ -10,6 +10,7 @@ import '../../data/local/app_state_controller.dart';
 import '../../features/calendar/event_editor_dialog.dart';
 import '../../features/calendar/month_calendar_view.dart';
 import '../../features/settings/more_and_reports_view.dart';
+import '../../features/shared/shared_calendars_view.dart';
 import '../../features/todo/todo_view.dart';
 import 'adaptive_layout.dart';
 
@@ -121,7 +122,7 @@ class _UniversalShellState extends ConsumerState<UniversalShell> {
       case 1:
         return const TodoTabView();
       case 2:
-        return _SharedSpacesOverview();
+        return const SharedCalendarsView();
       default:
         return const MoreAndReportsView();
     }
@@ -427,107 +428,6 @@ class _DesktopSidebar extends ConsumerWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _SharedSpacesOverview extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(appStateProvider);
-    final l10n = AppL10n.of(context);
-    final spec = AdaptiveLayoutSpec.of(context);
-    final sharedCals = state.calendars
-        .where((c) => c.sourceType.name == 'googleShared')
-        .toList();
-
-    Widget buildCalCard(dynamic cal) {
-      final count = state.events.where((e) => !e.isDeleted && e.calendarId == cal.id).length;
-      final todoCount = state.todos.where((t) => !t.isDeleted && t.calendarId == cal.id).length;
-      return Card(
-        margin: EdgeInsets.zero,
-        child: ListTile(
-          leading: CircleAvatar(
-            backgroundColor: cal.color.withValues(alpha: 0.16),
-            child: Icon(Icons.groups_rounded, color: cal.color),
-          ),
-          title: Text(cal.name, style: const TextStyle(fontWeight: FontWeight.w800)),
-          subtitle: Text(
-            l10n.t(
-              '공유 일정 $count건 · 공동 할 일 $todoCount건 (Google 공유 캘린더 연동)',
-              '$count shared events · $todoCount shared to-dos (Google Shared Calendar)',
-            ),
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-        ),
-      );
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          l10n.t('가족 · 커플 · 팀 공동 달력', 'Family · Couple · Team Shared Calendars'),
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-      ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          // 세로 모드에서는 1열 풀폭(글자 넘침 방지), 가로 모드 & 본문 780dp 이상에서만 2열 동적 높이 배치
-          final useTwoColumns =
-              spec.orientation == Orientation.landscape &&
-              constraints.maxWidth >= 780 &&
-              sharedCals.length > 1;
-          final maxContainerWidth = spec.isLarge ? 1040.0 : 880.0;
-
-          return Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxContainerWidth),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (!state.isGoogleLinked)
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      margin: const EdgeInsets.only(bottom: 14),
-                      decoration: BoxDecoration(
-                        color: AppColors.amberSoft,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.amber),
-                      ),
-                      child: Text(
-                        l10n.t(
-                          '현재 로컬 전용 모드입니다. Google 계정을 연결하면 Google 공유 캘린더 기반으로 가족·커플·팀원과 일정 및 공동 할 일을 서버 없이 실시간 동기화할 수 있습니다.',
-                          'Currently in local-only mode. Link your Google account to sync shared family, couple, or team calendars in real time with zero developer servers.',
-                        ),
-                        style: const TextStyle(color: AppColors.amberDark, fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  if (useTwoColumns)
-                    LayoutBuilder(
-                      builder: (context, inner) {
-                        final colWidth = (inner.maxWidth - 12) / 2;
-                        return Wrap(
-                          spacing: 12,
-                          runSpacing: 12,
-                          children: sharedCals
-                              .map((cal) => SizedBox(width: colWidth, child: buildCalCard(cal)))
-                              .toList(),
-                        );
-                      },
-                    )
-                  else
-                    ...sharedCals.map(
-                      (cal) => Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: buildCalCard(cal),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
       ),
     );
   }

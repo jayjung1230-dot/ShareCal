@@ -1346,6 +1346,115 @@ class AppStateNotifier extends StateNotifier<AppState> {
     NativePlatformBridge.cancelNotificationsByPrefix('share_$shareId');
   }
 
+  /// 새 공동 달력 생성 (Google 공유 캘린더 기반 협업 공간)
+  String createSharedCalendar({
+    required String name,
+    required int colorValue,
+    List<SharedCalendarMember> initialMembers = const [],
+  }) {
+    final cleaned = name.trim();
+    if (cleaned.isEmpty) return '';
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final id = 'cal_shared_${const Uuid().v4().substring(0, 8)}';
+    final inviteCode = const Uuid().v4().substring(0, 10).toUpperCase();
+    final ownerEmail = state.googleEmail ?? 'me@sharecal.local';
+    final members = <SharedCalendarMember>[
+      SharedCalendarMember(
+        email: ownerEmail,
+        displayName: state.googleEmail != null ? '나 (${state.googleEmail})' : '나 (관리자)',
+        role: SharedCalendarRole.owner,
+        invitedAtMs: nowMs,
+        isAccepted: true,
+      ),
+      ...initialMembers.where((m) => m.email.toLowerCase() != ownerEmail.toLowerCase()),
+    ];
+    final cal = AppCalendar(
+      id: id,
+      name: cleaned,
+      sourceType: CalendarSourceType.googleShared,
+      accountEmail: state.googleEmail,
+      colorValue: colorValue,
+      isVisible: true,
+      members: members,
+      shareInviteCode: inviteCode,
+      updatedAtMs: nowMs,
+    );
+    state = state.copyWith(calendars: [...state.calendars, cal]);
+    _saveToDisk();
+    return id;
+  }
+
+  void inviteSharedMember(
+    String calendarId, {
+    required String email,
+    String? displayName,
+    SharedCalendarRole role = SharedCalendarRole.writer,
+  }) {
+    final cleanedEmail = email.trim();
+    if (cleanedEmail.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final next = state.calendars.map((c) {
+      if (c.id != calendarId) return c;
+      final exists = c.members.any((m) => m.email.toLowerCase() == cleanedEmail.toLowerCase());
+      if (exists) {
+        return c.copyWith(
+          members: c.members
+              .map((m) => m.email.toLowerCase() == cleanedEmail.toLowerCase()
+                  ? m.copyWith(role: role, displayName: displayName?.trim().isNotEmpty == true ? displayName!.trim() : m.displayName)
+                  : m)
+              .toList(),
+          updatedAtMs: nowMs,
+        );
+      }
+      final member = SharedCalendarMember(
+        email: cleanedEmail,
+        displayName: (displayName?.trim().isNotEmpty == true)
+            ? displayName!.trim()
+            : cleanedEmail.split('@').first,
+        role: role,
+        invitedAtMs: nowMs,
+        isAccepted: false,
+      );
+      return c.copyWith(members: [...c.members, member], updatedAtMs: nowMs);
+    }).toList();
+    state = state.copyWith(calendars: next);
+    _saveToDisk();
+  }
+
+  void updateSharedMemberRole(String calendarId, String email, SharedCalendarRole role) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final next = state.calendars.map((c) {
+      if (c.id != calendarId) return c;
+      return c.copyWith(
+        members: c.members
+            .map((m) => m.email.toLowerCase() == email.toLowerCase() ? m.copyWith(role: role) : m)
+            .toList(),
+        updatedAtMs: nowMs,
+      );
+    }).toList();
+    state = state.copyWith(calendars: next);
+    _saveToDisk();
+  }
+
+  void removeSharedMember(String calendarId, String email) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final next = state.calendars.map((c) {
+      if (c.id != calendarId) return c;
+      return c.copyWith(
+        members: c.members.where((m) => m.email.toLowerCase() != email.toLowerCase()).toList(),
+        updatedAtMs: nowMs,
+      );
+    }).toList();
+    state = state.copyWith(calendars: next);
+    _saveToDisk();
+  }
+
+  void deleteSharedCalendar(String calendarId) {
+    final next = state.calendars.where((c) => c.id != calendarId).toList();
+    state = state.copyWith(calendars: next);
+    _saveToDisk();
+  }
+
   bool undoLatest([String? recordId]) {
     if (state.undoHistory.isEmpty) return false;
     final idx = recordId == null

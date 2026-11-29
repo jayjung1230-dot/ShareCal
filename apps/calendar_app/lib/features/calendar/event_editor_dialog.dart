@@ -20,6 +20,7 @@ Future<void> showEventOrTodoEditor(
   required DateTime initialDate,
   CalendarEvent? existingEvent,
   TodoItem? existingTodo,
+  String? initialCalendarId,
   bool startAsTodo = false,
   bool startWithAiInput = false,
 }) async {
@@ -30,6 +31,7 @@ Future<void> showEventOrTodoEditor(
       initialDate: initialDate,
       existingEvent: existingEvent,
       existingTodo: existingTodo,
+      initialCalendarId: initialCalendarId,
       startAsTodo: startAsTodo,
       startWithAiInput: startWithAiInput,
     ),
@@ -40,6 +42,7 @@ class _EditorSheet extends ConsumerStatefulWidget {
   final DateTime initialDate;
   final CalendarEvent? existingEvent;
   final TodoItem? existingTodo;
+  final String? initialCalendarId;
   final bool startAsTodo;
   final bool startWithAiInput;
 
@@ -47,6 +50,7 @@ class _EditorSheet extends ConsumerStatefulWidget {
     required this.initialDate,
     this.existingEvent,
     this.existingTodo,
+    this.initialCalendarId,
     required this.startAsTodo,
     required this.startWithAiInput,
   });
@@ -107,7 +111,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
         : const TimeOfDay(hour: 15, minute: 30);
 
     final visibleCalendars = state.calendars.where((c) => !c.isAutoDeduplicated).toList();
-    final rawCalId = ev?.calendarId ?? td?.calendarId ?? state.calendars.first.id;
+    final rawCalId = ev?.calendarId ?? td?.calendarId ?? widget.initialCalendarId ?? state.calendars.first.id;
     _calendarId = visibleCalendars.any((c) => c.id == rawCalId)
         ? rawCalId
         : (visibleCalendars.isNotEmpty ? visibleCalendars.first.id : state.calendars.first.id);

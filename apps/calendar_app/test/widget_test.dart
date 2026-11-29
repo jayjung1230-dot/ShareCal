@@ -494,4 +494,36 @@ void main() {
     names.sort(compareHangulThenAlpha);
     expect(names, ['가족 달력', '개인 일정', '대한민국 공휴일', 'apple', 'Beta', 'Work', '123 프로젝트']);
   });
+
+  test('Shared calendar creation, member invite, role update, and removal work cleanly', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(appStateProvider.notifier);
+
+    final calId = notifier.createSharedCalendar(
+      name: '우리 가족 달력',
+      colorValue: 0xFF10B981,
+    );
+    expect(calId.isNotEmpty, true);
+
+    notifier.inviteSharedMember(
+      calId,
+      email: 'family@gmail.com',
+      displayName: '가족',
+      role: SharedCalendarRole.writer,
+    );
+    var cal = container.read(appStateProvider).calendars.firstWhere((c) => c.id == calId);
+    expect(cal.members.any((m) => m.email == 'family@gmail.com' && m.role == SharedCalendarRole.writer), true);
+
+    notifier.updateSharedMemberRole(calId, 'family@gmail.com', SharedCalendarRole.reader);
+    cal = container.read(appStateProvider).calendars.firstWhere((c) => c.id == calId);
+    expect(cal.members.firstWhere((m) => m.email == 'family@gmail.com').role, SharedCalendarRole.reader);
+
+    notifier.removeSharedMember(calId, 'family@gmail.com');
+    cal = container.read(appStateProvider).calendars.firstWhere((c) => c.id == calId);
+    expect(cal.members.any((m) => m.email == 'family@gmail.com'), false);
+
+    notifier.deleteSharedCalendar(calId);
+    expect(container.read(appStateProvider).calendars.any((c) => c.id == calId), false);
+  });
 }
