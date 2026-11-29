@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../core/adaptive_shell/adaptive_layout.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
@@ -48,89 +48,118 @@ class TodoTabView extends ConsumerWidget {
                   side: BorderSide(color: emphColor, width: 1.6),
                 )
               : null,
-          child: ListTile(
-            leading: Checkbox(
-              value: td.isCompleted,
-              onChanged: (_) => notifier.toggleTodoCompleted(td.id),
-            ),
-            title: Row(
-              children: [
-                if (td.isMustKeep) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: emphColor,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: const Text(
-                      '★ 필수',
-                      style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                if (td.stickerId != null) ...[
-                  CalendarStickerBadge(stickerId: td.stickerId!, size: 18),
-                  const SizedBox(width: 6),
-                ],
-                Expanded(
-                  child: Text(td.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                ),
-              ],
-            ),
-            subtitle: Column(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 12),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SizedBox(height: 4),
-                Text(
-                  '마감일: ${DateFormat('yyyy.MM.dd (E)', 'ko_KR').format(td.dueDate)}${td.dueTime != null ? ' ${td.dueTime}' : ''}  ·  ${cat?.name ?? '일반'}',
+                Checkbox(
+                  value: td.isCompleted,
+                  onChanged: (_) => notifier.toggleTodoCompleted(td.id),
                 ),
-                if (td.memo != null && td.memo!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    td.memo!,
-                    style: const TextStyle(fontSize: 13, height: 1.45),
-                  ),
-                ],
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: td.reminders
-                      .map((r) => Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: AppColors.primarySoft,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              '미리알림 · $r',
-                              style: const TextStyle(
-                                color: AppColors.primary,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (td.isMustKeep || td.stickerId != null) ...[
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (td.isMustKeep)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: emphColor,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  l10n.t('★ 필수', '★ Must-Keep'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ))
-                      .toList(),
-                ),
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.share_rounded, size: 20),
-                  tooltip: '할 일 옵션 공유',
-                  onPressed: () => showTodoSmartShareSheet(context, td),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                  onPressed: () => showEventOrTodoEditor(
-                    context,
-                    initialDate: td.dueDateOnly,
-                    existingTodo: td,
+                            if (td.stickerId != null)
+                              CalendarStickerBadge(stickerId: td.stickerId!, size: 18),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                      ],
+                      Text(
+                        td.title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${l10n.t('마감일', 'Due')}: ${DateFormat('yyyy.MM.dd (E)', 'ko_KR').format(td.dueDate)}${td.dueTime != null ? ' ${td.dueTime}' : ''}  ·  ${cat?.name ?? l10n.t('일반', 'General')}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: Theme.of(context).textTheme.bodySmall?.color,
+                        ),
+                      ),
+                      if (td.memo != null && td.memo!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          td.memo!,
+                          style: const TextStyle(fontSize: 13, height: 1.45),
+                        ),
+                      ],
+                      if (td.reminders.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: td.reminders
+                              .map((r) => Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.primarySoft,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${l10n.t('미리알림', 'Alert')} · $r',
+                                      style: const TextStyle(
+                                        color: AppColors.primary,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      ],
+                    ],
                   ),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.share_rounded, size: 20),
+                      tooltip: l10n.t('할 일 옵션 공유', 'Share To-Do'),
+                      onPressed: () => showTodoSmartShareSheet(context, td),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.edit_outlined, size: 20),
+                      tooltip: l10n.t('수정', 'Edit'),
+                      onPressed: () => showEventOrTodoEditor(
+                        context,
+                        initialDate: td.dueDateOnly,
+                        existingTodo: td,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -151,13 +180,51 @@ class TodoTabView extends ConsumerWidget {
                   td.title,
                   style: const TextStyle(decoration: TextDecoration.lineThrough, color: Colors.grey),
                 ),
-                subtitle: Text('마감일: ${DateFormat('yyyy.MM.dd').format(td.dueDate)} · 완료되어 잔여 알림 종료됨'),
+                subtitle: Text(
+                  '${l10n.t('마감일', 'Due')}: ${DateFormat('yyyy.MM.dd').format(td.dueDate)} · ${l10n.t('완료되어 잔여 알림 종료됨', 'Completed · reminders cleared')}',
+                ),
               ),
             ))
         .toList();
 
     final totalCount = activeTodos.length + doneTodos.length;
     final progressRate = totalCount == 0 ? 0.0 : doneTodos.length / totalCount;
+
+    final progressSummaryCard = Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  l10n.t('할 일 달성률', 'Completion Progress'),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                ),
+                Text(
+                  '${doneTodos.length} / $totalCount (${(progressRate * 100).round()}%)  ·  ${l10n.t('진행 중 ${activeTodos.length}', 'Active ${activeTodos.length}')}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.emerald,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: progressRate,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(999),
+              color: AppColors.emerald,
+            ),
+          ],
+        ),
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -175,8 +242,15 @@ class TodoTabView extends ConsumerWidget {
           const SizedBox(width: 12),
         ],
       ),
-      body: spec.isTabletOrLarger
-          ? Row(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          // 좌측 NavigationRail/사이드바를 제외한 실제 본문 폭 기준:
+          // 가로 모드이면서 본문 폭이 820dp 이상일 때만 2단 좌우 분할 (태블릿 세로 모드는 풀폭 1단!)
+          final useSideBySide =
+              spec.orientation == Orientation.landscape && constraints.maxWidth >= 820;
+
+          if (useSideBySide) {
+            return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
@@ -199,33 +273,7 @@ class TodoTabView extends ConsumerWidget {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      Card(
-                        margin: const EdgeInsets.only(bottom: 16),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                l10n.t('할 일 달성률', 'Completion Progress'),
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                '${doneTodos.length} / $totalCount (${(progressRate * 100).round()}%)',
-                                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.emerald),
-                              ),
-                              const SizedBox(height: 8),
-                              LinearProgressIndicator(
-                                value: progressRate,
-                                minHeight: 8,
-                                borderRadius: BorderRadius.circular(999),
-                                color: AppColors.emerald,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      progressSummaryCard,
                       Text(
                         l10n.t('완료됨 (${doneTodos.length})', 'Completed (${doneTodos.length})'),
                         style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
@@ -236,19 +284,35 @@ class TodoTabView extends ConsumerWidget {
                   ),
                 ),
               ],
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(l10n.t('진행 중 (${activeTodos.length})', 'Active (${activeTodos.length})'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                const SizedBox(height: 8),
-                ...activeWidgets,
-                const SizedBox(height: 20),
-                Text(l10n.t('완료됨 (${doneTodos.length})', 'Completed (${doneTodos.length})'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                const SizedBox(height: 8),
-                ...doneWidgets,
-              ],
+            );
+          }
+
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (spec.isTabletOrLarger) progressSummaryCard,
+                  Text(
+                    l10n.t('진행 중 (${activeTodos.length})', 'Active (${activeTodos.length})'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  const SizedBox(height: 10),
+                  ...activeWidgets,
+                  const SizedBox(height: 20),
+                  Text(
+                    l10n.t('완료됨 (${doneTodos.length})', 'Completed (${doneTodos.length})'),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                  const SizedBox(height: 8),
+                  ...doneWidgets,
+                ],
+              ),
             ),
+          );
+        },
+      ),
     );
   }
 }
