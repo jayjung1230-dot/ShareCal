@@ -133,6 +133,12 @@ class MainActivity : FlutterActivity() {
                         val imageBytes = args?.get("imageBytes") as? ByteArray
                         result.success(shareToTargetApp(target, text, imageBytes))
                     }
+                    "composeSms" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val phones = (args?.get("phones") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                        val body = args?.get("body")?.toString() ?: ""
+                        result.success(openSmsComposer(phones, body))
+                    }
                     "saveSecureValue" -> {
                         val args = call.arguments as? Map<*, *>
                         val key = args?.get("key")?.toString() ?: ""
@@ -157,6 +163,31 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /// Google 메시지 · 삼성 메시지 · 기본 문자 앱 모두에서 본문이 정확히 채워지는 표준 ACTION_SENDTO 호출
+    private fun openSmsComposer(phones: List<String>, body: String): Boolean {
+        val joined = phones
+            .map { it.replace(Regex("[^0-9+]"), "") }
+            .filter { it.isNotEmpty() }
+            .joinToString(";")
+        if (joined.isEmpty()) return false
+
+        val smstoIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = android.net.Uri.parse("smsto:$joined")
+            putExtra("sms_body", body)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        if (tryStartActivity(smstoIntent)) return true
+
+        // 일부 구형/커스텀 문자 앱 폴백: sms: 스킴 + address/sms_body Extra
+        val smsFallback = Intent(Intent.ACTION_VIEW).apply {
+            data = android.net.Uri.parse("sms:$joined")
+            putExtra("address", joined)
+            putExtra("sms_body", body)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        return tryStartActivity(smsFallback)
     }
 
     /// 스마트 카드 PNG 이미지 + 텍스트 동시 네이티브 공유 (FileProvider)

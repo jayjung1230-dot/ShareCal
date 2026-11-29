@@ -238,21 +238,31 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     return buf.toString().trimRight();
   }
 
-  /// 전화번호 목록으로 OS 기본 문자메시지(SMS/iMessage) 작성창 호출
+  /// 전화번호 목록으로 OS 기본 문자메시지(Google 메시지 · 삼성 메시지 · iMessage) 작성창 호출
   Future<void> _launchSmsWithPhones(List<String> phones, {String? prefix}) async {
     final cleaned = phones
         .map((p) => p.replaceAll(RegExp(r'[^0-9+]'), ''))
         .where((p) => p.isNotEmpty)
         .toList();
-    final body = Uri.encodeComponent(_buildCopyableShareText(prefix: prefix));
+    final rawText = _buildCopyableShareText(prefix: prefix);
+    await Clipboard.setData(ClipboardData(text: rawText));
 
     if (cleaned.isNotEmpty) {
       final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      if (isAndroid) {
+        final opened = await NativePlatformBridge.composeSms(
+          phones: cleaned,
+          body: rawText,
+        );
+        if (opened) return;
+      }
+
+      final encodedBody = Uri.encodeComponent(rawText);
       final uri = isAndroid
-          ? Uri.parse('smsto:${cleaned.join(';')}?sms_body=$body')
+          ? Uri.parse('smsto:${cleaned.join(';')}?body=$encodedBody')
           : (cleaned.length > 1
-              ? Uri.parse('sms:/open?addresses=${cleaned.join(',')}&body=$body')
-              : Uri.parse('sms:${cleaned.first}?body=$body'));
+              ? Uri.parse('sms:/open?addresses=${cleaned.join(',')}&body=$encodedBody')
+              : Uri.parse('sms:${cleaned.first}?body=$encodedBody'));
       try {
         if (await canLaunchUrl(uri)) {
           await launchUrl(uri, mode: LaunchMode.externalApplication);

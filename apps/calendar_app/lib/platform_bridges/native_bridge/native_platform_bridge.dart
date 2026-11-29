@@ -195,6 +195,22 @@ class NativePlatformBridge {
     }
   }
 
+  /// Android Google 메시지 · 삼성 메시지 · 기본 문자 앱 호환 SMS 작성창 호출 (Intent Extra 본문 전달)
+  static Future<bool> composeSms({
+    required List<String> phones,
+    required String body,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<bool>('composeSms', {
+        'phones': phones,
+        'body': body,
+      });
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// OS 보안 저장소(iOS/macOS Keychain, Android Private Prefs)에 OAuth 토큰 안전 보관
   static Future<bool> saveSecureValue(String key, String value) async {
     try {
