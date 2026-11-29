@@ -1,8 +1,8 @@
 # 유니버설 스마트 캘린더 앱 시스템 설계도 (ARCHITECTURE)
 
-> **기반 문서**: [PRD.md](./PRD.md) (v2.3)  
-> **문서 버전**: v3.4 (방식 1 OS 달력 브릿지 + 방식 2 무서버 원탭 Google OAuth · 비용 0원 보장 아키텍처)  
-> **작성일**: 2026-11-28  
+> **기반 문서**: [PRD.md](./PRD.md) (v2.4) · [DESIGN_AND_FEATURE_SPEC.md](./DESIGN_AND_FEATURE_SPEC.md) (v1.1)  
+> **문서 버전**: v3.5 (4단계 태블릿/폴더블 힌지 엔진 · 3년 Instances 동기화 · SNS 타깃 Intent/Pasteboard · PrivacyInfo.xcprivacy 완비)  
+> **작성일**: 2026-11-29  
 > **핵심 아키텍처 원칙**: **개발자 서버비 0원 · 인증 심사비 0원 · 수동 설정 0회** — ① 기기 OS 달력(`EventKit`/`CalendarContract`) 0초 자동 연동(방식 1) + ② 클라이언트 직접 원탭 Google OAuth 2.0(`google_sign_in`/PKCE) 기반 개인 Google 클라우드(`Google Calendar` + `Google Drive appDataFolder`) LWW 동기화(방식 2) + ③ 100% 온디바이스 추천·알림·한국어 NLP 엔진
 
 ---
@@ -400,3 +400,21 @@ Calendar app_Universal version/
 | **21** | **필수 일정 강조(Must-Keep) · 달력 벡터 스티커 10종 · 최상단 고정 · 필수 일정 충돌 보호** | 2.8절 | `calendar_stickers.dart`, `calendar_models.dart`, `event_editor_dialog.dart`, `month_calendar_view.dart` | 통과 (`isMustKeep`/`stickerId`/`emphasisColorValue` LWW 무서버 동기화) |
 | **22** | **데스크탑 우클릭·좌클릭 드래그·`Cmd/Ctrl+V` & 모바일 0.45초 하이브리드 드래그·0.95초 꾹 누르기 메뉴·복사/연속 붙여넣기** | 2.8절 | `calendar_context_menu.dart`, `month_calendar_view.dart`, `universal_shell.dart`, `app_state_controller.dart` | 통과 (손가락 위 피드백 카드, 호버 날짜 배지, 복사→다중 날짜 붙여넣기, 필수 충돌 경고, 전체 Undo 연동) |
 | **23** | **다국어 지원 (OS 시스템 언어 우선 · 한국어 / English 실시간 설정 전환)** | 2.8절 | `core/l10n/app_l10n.dart`, `main.dart`, `more_and_reports_view.dart` | 통과 (재시작 없는 즉각 전환, 날짜/요일 포맷 및 전 화면 현지화) |
+
+
+---
+
+## 13. v3.5 아키텍처 확장 내역 (2026-11-29)
+- **능동 반응형 & 폴더블 엔진 (`lib/core/adaptive_shell/adaptive_layout.dart`)**: `WindowSizeClass`(4단계) + `MediaQuery.displayFeatures` 기반 `FoldablePosture`(`halfOpenedBook`, `halfOpenedTabletop`) 계산 및 `showAdaptiveModal` 도입.
+- **Android 네이티브 브릿지 고도화 (`MainActivity.kt`, `ReminderReceiver.kt`, `file_paths.xml`, `AndroidManifest.xml`)**:
+  - `CalendarContract.Instances` 3년 구간(`-365d ~ +730d`) 반복 전개 + 종일 UTC→로컬 보정 + `createDeviceEvent` 역저장
+  - `AlarmManager.setAndAllowWhileIdle` + `ReminderReceiver` 백그라운드 지속 알림 및 Prefix 일괄 취소
+  - `FileProvider` + 7대 SNS `<queries>` + `shareToTargetApp` (Instagram/Facebook 스토리·피드·DM, Threads, X, 카카오톡, LINE 직접 실행)
+- **iOS / macOS 네이티브 보강 (`AppDelegate.swift`, `MainFlutterWindow.swift`, `PrivacyInfo.xcprivacy`)**:
+  - `EventKit` 3년 구간 확장 + 반복 회차 고유 ID(`ek_ev_{id}_{startMs}`)
+  - iOS `UIPasteboard` 기반 Instagram/Facebook 스토리 직접 전달
+  - Apple 스토어 필수 `PrivacyInfo.xcprivacy` 번들 등록 완료
+- **공용 UX 컴포넌트 & 테스트 (`swipe_to_delete.dart`, `widget_test.dart`)**:
+  - `compareHangulThenAlpha` (한글 가나다→영문 A–Z 정렬) 및 `SwipeToDeleteWrapper` (우→좌 스와이프 삭제 확인)
+  - `smart_share_sheet.dart`: 무서버 `calendar.google.com/calendar/render?action=TEMPLATE` 링크 생성, 예약 공유 카드 캐시·과거 시점 차단·삭제 기능 추가
+  - 총 14개 단위·위젯·적응형/폴더블·정렬 자동화 테스트 통과.

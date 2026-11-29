@@ -1,9 +1,9 @@
 # ShareCal — 디자인 룰 & 구조별 기능 정의서 (Design Rules & Feature Spec)
 
-> **문서 버전**: v1.0 (2026-11-28 기준 최신 코드 반영)  
+> **문서 버전**: v1.1 (2026-11-29 기준 최신 코드 반영)  
 > **대상 앱**: **ShareCal** (`공유하는 우리들의 달력 ShareCal`, Flutter Universal App)  
 > **지원 플랫폼**: iPhone / iPad (iOS 16+), Android 스마트폰 / 태블릿 / 폴더블 (API 30+), macOS (26+), Windows  
-> **관련 문서**: [PRD.md](./PRD.md) · [ARCHITECTURE.md](./ARCHITECTURE.md)
+> **관련 문서**: [PRD.md](./PRD.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [개인정보처리방침](./docs/privacy-policy.html) · [고객 지원](./docs/support.html)
 
 ---
 
@@ -107,9 +107,12 @@
 - **실시간 충돌 감지**: 기존 일정과 겹침 시 경고 배너 표시(필수 일정과 겹치면 보호 경고 + 빈 시간 자동 조정).
 
 ### 2.5 마감일 할 일(To-Do) & 정밀 알림 (`lib/features/todo/`, `lib/domain/calendar_engine/reminder_scheduler.dart`)
-- **할 일 탭 (`todo_view.dart`)**: 필수 항목 최상단 정렬, 마감일·카테고리·메모·미리 알림 배지, 체크박스 완료 토글, 태블릿 2단 분할(좌: 진행 중 / 우: 달성률 카드 + 완료됨).
+- **할 일 탭 (`todo_view.dart`)**:
+  - 필수 항목 최상단 정렬, 마감일·카테고리·메모·미리 알림 배지, 체크박스 완료 토글
+  - **태블릿/폴더블 방향별 적응형 레이아웃**: 가로 모드 & 본문 폭 `≥ 820dp`에서만 좌우 2단(62:38) 분할, **태블릿 세로 모드에서는 상단 컴팩트 달성률 카드 + 풀폭 1단**으로 전환해 제목 가독성 보장
+  - **우→좌 스와이프 삭제 (`SwipeToDeleteWrapper`)**: 진행 중/완료됨 할 일 및 일간 상세 패널의 일정·할 일 카드를 오른쪽에서 왼쪽으로 스와이프하면 빨간 `삭제` 배경 + 삭제 확인 팝업 표시 (삭제 후 Undo 복구 지원)
 - **정밀 미리 알림 (`reminder_scheduler.dart`)**:
-  - 시간 지정/종일 일정 및 To-Do의 미래 트리거 시각을 정확히 계산해 OS 로컬 알림 및 `EventKit EKAlarm` 예약
+  - 시간 지정/종일 일정 및 To-Do의 미래 트리거 시각을 정확히 계산해 OS 로컬 알림(`UNUserNotificationCenter` / Android `AlarmManager.setAndAllowWhileIdle` + `ReminderReceiver`) 및 `EventKit EKAlarm` / `CalendarContract.Reminders` 예약
   - 수정·완료·삭제·Undo·초기화 시 이전 알림(유령 알림) 즉시 Prefix/전체 취소.
 
 ### 2.6 온디바이스 AI 추출 & 스마트 추천 (`lib/features/ai_capture/`, `lib/domain/calendar_engine/smart_suggestion_engine.dart`)
@@ -120,27 +123,34 @@
 
 ### 2.7 스마트 공유 & 4대 지도 (`lib/features/share_and_maps/`)
 - **하이브리드 스마트 카드 공유 (`smart_share_sheet.dart`)**:
-  - 일정/할 일 카드를 고화질 PNG 이미지로 렌더링(`RepaintBoundary`) + 깔끔한 요약 텍스트 동시 공유
-  - 할 일 전용 옵션(마감일·메모·완료 상태 포함 여부) 토글
-  - **다회차·복수 수신자 예약 공유**: 기기 연락처에서 수신자 선택, 여러 시점에 알림 기반 예약 발송.
+  - 일정(종일·며칠간·시간) 및 할 일(마감일·완료 상태 옵션 반영)을 고화질 PNG 이미지로 렌더링(`RepaintBoundary` + 예약 공유 탭 전환 시 PNG 캐시) + 깔끔한 요약 텍스트 동시 공유
+  - **Google 캘린더 바로 추가 링크 (`구글 캘린더 링크 포함` 옵션 칩, 기본 ON)**: 별도 서버 없이 `https://calendar.google.com/calendar/render?action=TEMPLATE&...` 링크를 메시지에 함께 첨부해 수신자가 원탭으로 본인 구글 캘린더에 등록 가능
+  - **SNS/메신저별 전용 네이티브 공유 (`shareToTargetApp`)**:
+    - Android: 7대 앱 `<queries>` + `FileProvider` URI 권한으로 Instagram 스토리(`ADD_TO_STORY`)/피드(`ADD_TO_FEED`)/DM, Facebook 스토리/포스트/Messenger, Threads, X, 카카오톡, LINE 직접 호출
+    - iOS: `UIPasteboard` 기반 Instagram/Facebook 스토리 직접 전달 + `UIActivityViewController`
+  - **다회차·복수 수신자 예약 공유**: 기기 연락처에서 수신자 선택, 이미 지난 과거 시점 자동 비활성화/제외, 등록된 예약 공유 삭제(및 예약 알림 취소) 지원.
 - **4대 지도 선택기 (`map_selector_dialog.dart`)**: 네이버 지도 · 카카오맵 · Google Maps · Apple Maps(iOS/macOS) 원탭 길찾기 연동.
 
 ### 2.8 제로 서버 하이브리드 동기화 & 로컬 저장소 (`lib/data/`)
-- **방식 1 (OS 기본 달력 0초 자동 연동)**: macOS/iOS `EventKit`, Android `CalendarContract`에서 기기 기본/구독 달력을 자동 로드하며, 동일 계정 중복 달력은 자동 숨김(`isAutoDeduplicated`).
+- **방식 1 (OS 기본 달력 3년 구간 전체 자동 연동)**:
+  - **Android (`CalendarContract.Instances`)**: `LIMIT` 없이 `과거 1년 ~ 미래 2년(총 3년)` 구간의 단일·반복 일정(`RRULE`, 생일, 공휴일, 개별 수정 회차) 전체 전개, 종일 일정 UTC 자정→로컬 날짜 정확 보정, `createDeviceEvent` 역저장 및 `CALENDAR_COLOR` 반영
+  - **iOS / macOS (`EventKit`)**: `과거 1년 ~ 미래 2년` 확장 조회 + 회차별 고유 ID(`ek_ev_{id}_{startMs}`) 부여로 반복 일정 누락 방지
+  - **달력 목록 정렬 (`compareHangulThenAlpha`)**: 더보기·기기 달력 및 데스크탑 사이드바에서 **한글(가나다순) → 영문(A–Z) → 숫자/기호 순** 자동 정렬
 - **방식 2 (원탭 Google 클라우드 LWW 동기화)**:
   - `google_oauth_service.dart`: RFC 7636 `S256` PKCE + 데스크탑 Loopback + Silent Refresh + 비민감 스코프(`drive.appdata`), 토큰은 OS 네이티브 키체인(`Security` / Android Private Prefs)에 안전 보관
   - `google_lww_client.dart`: 개발자 중앙 DB 없이 사용자 개인 Google Drive `appDataFolder`에 JSON 스냅샷을 Last-Write-Wins(`updatedAtMs`) 기준으로 병합 동기화.
-- **상태 관리 (`app_state_controller.dart`)**: Riverpod 기반 단일 상태 트리 + `SharedPreferences` 로컬 영속화 + 30단계 Undo 스택 + 휴지통 복원.
+- **상태 관리 (`app_state_controller.dart`)**: Riverpod 기반 단일 상태 트리 + `SharedPreferences` 로컬 영속화 + 30단계 Undo 스택 + 휴지통 복원 + 테스트 배포용 무광고/전체 기능 활성화 플래그(`--dart-define=TEST_UNLOCKED=true`).
 
 ### 2.9 리포트 · 복원함 · 설정 (`lib/features/settings/more_and_reports_view.dart`)
 - 월간 일정·To-Do 달성률 리포트
-- 기기 달력 & Google 원탭 동기화 관리 (수동 토큰/API 키 입력 UI 배제)
+- 기기 달력(가나다→알파벳순 정렬) & Google 원탭 동기화 관리 (수동 토큰/API 키 입력 UI 배제)
 - **앱 언어 설정 (`시스템 | 한국어 | English`)**, 테마(라이트/다크/시스템), 글꼴 크기 슬라이더, 음력·스마트 추천 토글
-- Undo 실행 취소 이력, 삭제된 항목 복원함, 제로 서버 개인정보 안내, ShareCal Pro 안내 및 로컬 데이터 초기화.
+- Undo 실행 취소 이력, 삭제된 항목 복원함, 제로 서버 개인정보처리방침(앱 내 팝업 + `--dart-define=PRIVACY_POLICY_URL` 외부 웹 링크) 및 로컬 데이터 초기화.
 
-### 2.10 네이티브 플랫폼 브릿지 (`lib/platform_bridges/`, `ios/`, `macos/`, `android/`, `windows/`)
-- **단일 MethodChannel (`smartcal/native`)**: OS 달력 읽기/쓰기(`EventKit` / `CalendarContract`), 로컬 알림 예약/취소(`UNUserNotificationCenter` / `AlarmManager`), 연락처 피커, 네이티브 공유 시트, OS 키체인 보안 저장소 제공.
-- **멀티윈도우 & 폴더블 설정**: iPadOS 4방향 회전 + Split View/Stage Manager 기본 활성화, Android `android:resizeableActivity="true"` 적용.
+### 2.10 네이티브 플랫폼 브릿지 & 스토어 준수 (`lib/platform_bridges/`, `ios/`, `macos/`, `android/`, `windows/`)
+- **단일 MethodChannel (`com.smartcal/native`, `com.smartcal/contacts`)**: OS 달력 읽기/쓰기(`EventKit` / `CalendarContract`), 백그라운드 지속 알림(`UNUserNotificationCenter` / `AlarmManager`+`ReminderReceiver`), 연락처 피커, `FileProvider` PNG 공유 및 SNS 타깃 Intent(`shareToTargetApp`), OS 키체인 보안 저장소 제공.
+- **스토어 심사 대응**: iOS/macOS `PrivacyInfo.xcprivacy` 번들 등록 완료(`NSPrivacyAccessedAPICategoryUserDefaults`, `FileTimestamp`), 한/영 정적 개인정보처리방침([docs/privacy-policy.html](./docs/privacy-policy.html)) 및 지원 페이지([docs/support.html](./docs/support.html)) 구비.
+- **멀티윈도우 & 폴더블 설정**: iPadOS 4방향 회전 + Split View/Stage Manager 기본 활성화, Android `android:resizeableActivity="true"` 적용, 공동 달력 세로 풀폭 1열 / 가로 동적 `Wrap` 2열 적용.
 
 ---
 
@@ -156,12 +166,12 @@ apps/calendar_app/
 │   │   ├── l10n/                   # app_l10n.dart (시스템 우선 한/영)
 │   │   ├── theme/                  # app_theme.dart (컬러·1.2px 통일 윤곽선 테마)
 │   │   ├── utils/                  # html_description_cleaner.dart
-│   │   └── widgets/                # calendar_stickers.dart, brand_logos.dart
+│   │   └── widgets/                # calendar_stickers.dart, brand_logos.dart, swipe_to_delete.dart
 │   ├── domain/
 │   │   ├── models/                 # calendar_models.dart (Event, Todo, Category, Sticker 등)
 │   │   └── calendar_engine/        # spanning_layout.dart, reminder_scheduler.dart, smart_suggestion_engine.dart
 │   ├── data/
-│   │   ├── local/                  # app_state_controller.dart
+│   │   ├── local/                  # app_state_controller.dart (TEST_UNLOCKED 플래그 포함)
 │   │   └── google_cloud/           # google_oauth_service.dart, google_lww_client.dart
 │   ├── features/
 │   │   ├── onboarding/             # onboarding_screen.dart
@@ -171,5 +181,5 @@ apps/calendar_app/
 │   │   ├── share_and_maps/         # smart_share_sheet.dart, map_selector_dialog.dart
 │   │   └── settings/               # more_and_reports_view.dart
 │   └── platform_bridges/           # native_platform_bridge.dart, device_contacts_bridge.dart
-└── test/widget_test.dart           # 13개 핵심 단위·위젯·적응형/폴더블 테스트
+└── test/widget_test.dart           # 14개 핵심 단위·위젯·적응형/폴더블·정렬 테스트
 ```
