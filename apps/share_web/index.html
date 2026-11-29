@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>일정 공유 카드 — SmartCal Universal</title>
+  <style>
+    :root { --primary: #4F46E5; --bg: #F1F5F9; --card: #FFFFFF; --text: #0F172A; --sub: #475569; --border: #E2E8F0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { width: 100%; max-width: 440px; background: var(--card); border-radius: 24px; overflow: hidden; box-shadow: 0 18px 40px rgba(15,23,42,0.10); border: 1px solid var(--border); }
+    .hero { background: var(--primary); color: #fff; padding: 24px; }
+    .badge { display: inline-block; background: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+    .title { font-size: 24px; font-weight: 800; line-height: 1.3; }
+    .body { padding: 22px 24px; display: flex; flex-direction: column; gap: 14px; }
+    .row { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; background: #F8FAFC; border-radius: 14px; border: 1px solid var(--border); }
+    .label { font-size: 12px; color: var(--sub); font-weight: 700; }
+    .val { font-size: 15px; font-weight: 600; word-break: break-word; }
+    .btn { width: 100%; padding: 14px; border-radius: 14px; border: none; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-outline { background: #EEF2FF; color: var(--primary); border: 1.5px solid #C7D2FE; }
+    .btn-muted { background: #F8FAFC; color: var(--text); border: 1.5px solid var(--border); }
+    .map-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="hero">
+      <div class="badge" id="card-date">일정 공유 카드</div>
+      <div class="title" id="card-title">공유된 일정을 불러오는 중...</div>
+    </div>
+    <div class="body">
+      <div class="row">
+        <span class="label">일시</span>
+        <span class="val" id="card-time">-</span>
+      </div>
+      <div class="row" id="loc-row">
+        <span class="label">장소 / 주소 (클릭하여 지도 선택)</span>
+        <span class="val" id="card-location" style="color:var(--primary); cursor:pointer;">-</span>
+      </div>
+      <div class="row" id="memo-row">
+        <span class="label">메모</span>
+        <span class="val" id="card-memo">-</span>
+      </div>
+
+      <button class="btn btn-primary" id="btn-google">Google 캘린더에 바로 추가</button>
+      <button class="btn btn-outline" id="btn-ics">Apple / 기본 달력(.ics)에 추가</button>
+      <button class="btn btn-muted" id="btn-copy">주소 및 전체 내용 복사하기</button>
+
+      <div id="map-panel" class="row hidden">
+        <span class="label">지도 앱으로 이동하시겠습니까? (미설치 시 스토어 안내)</span>
+        <div class="map-grid">
+          <button class="btn btn-muted" onclick="openMap('google')">Google 지도</button>
+          <button class="btn btn-muted" onclick="openMap('apple')">Apple 지도</button>
+          <button class="btn btn-muted" onclick="openMap('kakao')">카카오맵</button>
+          <button class="btn btn-muted" onclick="openMap('naver')">네이버 지도</button>
+        </div>
+      </div>
+    </div>
+  </main>
+  <script>
+    // 무서버(Zero-DB) Base64URL 쿼리(?d=...) 복호화 렌더러
+    let payload = { t: '샘플 일정', s: '2026-12-05T14:00:00', e: '2026-12-05T15:30:00', l: '서울 성동구 성수이로 82', m: '' };
+    try {
+      const d = new URLSearchParams(location.search).get('d');
+      if (d) {
+        const norm = d.replace(/-/g, '+').replace(/_/g, '/');
+        const jsonStr = decodeURIComponent(escape(atob(norm)));
+        payload = { ...payload, ...JSON.parse(jsonStr) };
+      }
+    } catch (e) {}
+
+    document.getElementById('card-title').textContent = payload.t || '일정';
+    document.getElementById('card-date').textContent = (payload.s || '').slice(0, 10) || '일정 공유';
+    document.getElementById('card-time').textContent = `${payload.s || ''} ~ ${payload.e || ''}`;
+    if (payload.l) {
+      document.getElementById('card-location').textContent = payload.l;
+      document.getElementById('loc-row').onclick = () => document.getElementById('map-panel').classList.toggle('hidden');
+    } else {
+      document.getElementById('loc-row').classList.add('hidden');
+    }
+    if (payload.m) {
+      document.getElementById('card-memo').textContent = payload.m;
+    } else {
+      document.getElementById('memo-row').classList.add('hidden');
+    }
+
+    document.getElementById('btn-copy').onclick = async () => {
+      const text = `[${payload.t}]\n일시: ${payload.s} ~ ${payload.e}\n장소: ${payload.l || '-'}\n메모: ${payload.m || '-'}`;
+      await navigator.clipboard.writeText(text);
+      alert('일정 텍스트와 주소가 복사되었습니다.');
+    };
+
+    document.getElementById('btn-google').onclick = () => {
+      const fmt = (iso) => (iso || '').replace(/[-:]/g, '').slice(0, 15);
+      const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(payload.t)}&dates=${fmt(payload.s)}/${fmt(payload.e)}&location=${encodeURIComponent(payload.l || '')}&details=${encodeURIComponent(payload.m || '')}`;
+      window.open(url, '_blank');
+    };
+
+    document.getElementById('btn-ics').onclick = () => {
+      const fmt = (iso) => (iso || '').replace(/[-:]/g, '').slice(0, 15);
+      const ics = [
+        'BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT',
+        `SUMMARY:${payload.t}`, `DTSTART:${fmt(payload.s)}`, `DTEND:${fmt(payload.e)}`,
+        `LOCATION:${payload.l || ''}`, `DESCRIPTION:${payload.m || ''}`,
+        'END:VEVENT', 'END:VCALENDAR'
+      ].join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+      a.download = `${payload.t || 'event'}.ics`;
+      a.click();
+    };
+
+    function openMap(kind) {
+      const q = encodeURIComponent(payload.l || '');
+      const urls = {
+        google: `https://www.google.com/maps/search/?api=1&query=${q}`,
+        apple: `https://maps.apple.com/?q=${q}`,
+        kakao: `https://map.kakao.com/link/search/${q}`,
+        naver: `https://map.naver.com/p/search/${q}`
+      };
+      window.open(urls[kind], '_blank');
+    }
+  </script>
+</body>
+</html>

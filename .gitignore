@@ -1,0 +1,32 @@
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Flutter / Dart build artifacts
+apps/calendar_app/.dart_tool/
+apps/calendar_app/.flutter-plugins
+apps/calendar_app/.flutter-plugins-dependencies
+apps/calendar_app/build/
+apps/calendar_app/ios/Flutter/ephemeral/
+apps/calendar_app/macos/Flutter/ephemeral/
+apps/calendar_app/windows/flutter/ephemeral/
+apps/calendar_app/android/.gradle/
+apps/calendar_app/android/local.properties
+apps/calendar_app/android/app/debug/
+apps/calendar_app/android/app/profile/
+apps/calendar_app/android/app/release/
+
+# Signing keys & local secrets (NEVER commit)
+*.jks
+*.keystore
+key.properties
+*.p12
+*.mobileprovision
+.env
+.env.local
+
+# Release binaries (upload via GitHub Releases instead of git history)
+releases/**/*.apk
+releases/**/*.aab
+releases/**/*.ipa
+releases/**/*.dmg
