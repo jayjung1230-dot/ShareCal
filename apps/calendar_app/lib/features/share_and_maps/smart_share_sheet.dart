@@ -297,12 +297,12 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
   Future<void> _showManualPhoneDialog() async {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
-
-    final added = await showDialog<ScheduledShareRecipient>(
+    ScheduledShareRecipient? added;
+    try {
+      added = await showDialog<ScheduledShareRecipient>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-        title: const Text('문자 수신 전화번호 직접 입력', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+        title: const Text('문자 수신 전화번호 직접 입력', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -344,26 +344,31 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
         ],
       ),
     );
+    } finally {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+    }
 
-    if (added != null) {
-      setState(() => _draftRecipients.add(added));
+    if (added != null && mounted) {
+      setState(() => _draftRecipients.add(added!));
     }
   }
 
   Future<void> _showMessengerTargetDialog() async {
     String channel = 'kakao';
     final targetCtrl = TextEditingController();
-
-    final added = await showDialog<ScheduledShareRecipient>(
+    ScheduledShareRecipient? added;
+    try {
+      added = await showDialog<ScheduledShareRecipient>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          title: const Text('메신저 · DM 대상 추가', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+          title: const Text('메신저 · DM 대상 추가', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
+                borderRadius: AppRadius.dropdownBorder,
                 isExpanded: true,
                 initialValue: channel,
                 decoration: const InputDecoration(labelText: '전송할 메신저 앱'),
@@ -401,9 +406,12 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
         ),
       ),
     );
+    } finally {
+      targetCtrl.dispose();
+    }
 
-    if (added != null) {
-      setState(() => _draftRecipients.add(added));
+    if (added != null && mounted) {
+      setState(() => _draftRecipients.add(added!));
     }
   }
 
@@ -453,7 +461,6 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         title: Row(
           children: [
             BrandLogo(brand: brandKey, size: 24),
@@ -461,7 +468,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
             Expanded(
               child: Text(
                 '$brandTitle 공유 방식 선택',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
               ),
             ),
           ],
@@ -512,8 +519,8 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
         (
           id: 'post',
           icon: Icons.grid_on_rounded,
-          bg: Color(0xFFEDE9FE),
-          fg: Color(0xFF7C3AED),
+          bg: Color(0xFFEFECE8),
+          fg: Color(0xFF7D6B5D),
           title: '포스트 (피드)',
           subtitle: '카드 이미지와 본문 텍스트를 게시물로 공유',
         ),
@@ -521,7 +528,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           id: 'dm',
           icon: Icons.send_rounded,
           bg: Color(0xFFE0F2FE),
-          fg: Color(0xFF0284C7),
+          fg: Color(0xFF3B6B8C),
           title: '메시지 (DM)',
           subtitle: '특정 친구·그룹에게 다이렉트 메시지로 전달',
         ),
@@ -577,7 +584,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           id: 'post',
           icon: Icons.article_outlined,
           bg: Color(0xFFE0E7FF),
-          fg: Color(0xFF4338CA),
+          fg: Color(0xFF2F6F55),
           title: '포스트 (피드)',
           subtitle: '카드 이미지와 전체 내용을 타임라인 게시물로 공유',
         ),
@@ -585,7 +592,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           id: 'messenger',
           icon: Icons.forum_rounded,
           bg: Color(0xFFE0F2FE),
-          fg: Color(0xFF0284C7),
+          fg: Color(0xFF3B6B8C),
           title: 'Messenger (메시지)',
           subtitle: 'Facebook Messenger 대화방으로 바로 전달',
         ),
@@ -640,8 +647,8 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
         (
           id: 'card',
           icon: Icons.image_outlined,
-          bg: Color(0xFFEDE9FE),
-          fg: Color(0xFF6D28D9),
+          bg: Color(0xFFEFECE8),
+          fg: Color(0xFF6B5B4E),
           title: '카드 이미지 + 텍스트 공유',
           subtitle: '일정 카드 PNG 이미지와 내용을 OS 공유로 첨부',
         ),
@@ -649,7 +656,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           id: 'dm',
           icon: Icons.send_rounded,
           bg: Color(0xFFE0F2FE),
-          fg: Color(0xFF0284C7),
+          fg: Color(0xFF3B6B8C),
           title: '메시지 (DM)',
           subtitle: '대화방에 붙여넣어 보낼 수 있도록 메시지함 열기',
         ),
@@ -705,7 +712,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           id: 'card',
           icon: Icons.image_outlined,
           bg: Color(0xFFE0E7FF),
-          fg: Color(0xFF4338CA),
+          fg: Color(0xFF2F6F55),
           title: '카드 이미지 + 텍스트 공유',
           subtitle: '일정 카드 PNG 이미지와 내용을 OS 공유로 전달',
         ),
@@ -713,7 +720,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
           id: 'dm',
           icon: Icons.mail_outline_rounded,
           bg: Color(0xFFE0F2FE),
-          fg: Color(0xFF0284C7),
+          fg: Color(0xFF3B6B8C),
           title: '메시지 (DM)',
           subtitle: 'X 다이렉트 메시지 작성 화면 열기 (+텍스트 복사)',
         ),
@@ -1065,6 +1072,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
             ),
             const SizedBox(height: 16),
             SegmentedButton<int>(
+              showSelectedIcon: false,
               segments: const [
                 ButtonSegment(value: 0, label: Text('지금 바로 공유'), icon: Icon(Icons.send_rounded)),
                 ButtonSegment(value: 1, label: Text('예약 공유 (다회차)'), icon: Icon(Icons.schedule_send_rounded)),
@@ -1111,7 +1119,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                           children: [
                             Text(
                               _buildCardTitleText(),
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                             ),
                             if (_includeLocation && (widget.event.locationName?.isNotEmpty ?? false)) ...[
                               const SizedBox(height: 6),
@@ -1245,7 +1253,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                     ),
                     _UniformShareButtonData(
                       label: '텍스트+카드',
-                      icon: const Icon(Icons.ios_share_rounded, size: 20, color: AppColors.primary),
+                      icon: const Icon(Icons.share_rounded, size: 20, color: AppColors.primary),
                       bg: AppColors.primarySoft,
                       fg: AppColors.primary,
                       onTap: () => _copyShareText('텍스트 + 카드 이미지'),
@@ -1270,7 +1278,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
             ] else ...[
               const Text(
                 '1. 공유 시점 다회차 예약 (나에게 알람 + 카드 발송)',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
               ),
               Builder(
                 builder: (context) {
@@ -1322,7 +1330,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                   Expanded(
                     child: Text(
                       '2. 보낼 수신 대상 (${_draftRecipients.length}명)',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                     ),
                   ),
                 ],
@@ -1374,7 +1382,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                           _channelLabel(r.channel),
                           style: TextStyle(
                             fontSize: 10,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w600,
                             color: _channelFg(r.channel),
                           ),
                         ),
@@ -1400,7 +1408,7 @@ class _SmartShareSheetContentState extends ConsumerState<_SmartShareSheetContent
                 const Divider(),
                 const Text(
                   '등록된 예약 공유 발송 보드 (체크리스트)',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                 ),
                 const SizedBox(height: 8),
                 ...shares.map((s) {

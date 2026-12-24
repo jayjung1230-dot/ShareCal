@@ -1,7 +1,18 @@
 import 'package:intl/intl.dart';
-import '../../platform_bridges/native_bridge/native_platform_bridge.dart';
 import '../models/calendar_models.dart';
 import 'spanning_layout.dart';
+
+/// 도메인 계층이 플랫폼 브릿지에 직접 의존하지 않도록 분리한 알림 실행 게이트웨이 인터페이스
+abstract class ReminderNotificationGateway {
+  Future<bool> schedule({
+    required String id,
+    required String title,
+    required String body,
+    required double delaySeconds,
+  });
+
+  Future<bool> cancelByPrefix(String prefix);
+}
 
 class ScheduledNotificationSpec {
   final String id;
@@ -21,6 +32,9 @@ class ScheduledNotificationSpec {
 
 /// 일정(CalendarEvent) 및 할 일(TodoItem)의 실제 시각 기반 미리 알림 계산 & 취소 연동 스케줄러
 class ReminderScheduler {
+  /// 앱 초기화 시 플랫폼 계층에서 주입하는 알림 실행 게이트웨이
+  static ReminderNotificationGateway? gateway;
+
   static const List<int> timedEventPresets = [0, 10, 30, 60, 1440];
   static const List<int> allDayEventPresets = [0, 1440, 4320];
   static const List<String> todoPresets = [
@@ -91,7 +105,7 @@ class ReminderScheduler {
     CalendarEvent event, {
     required DateTime now,
   }) {
-    if (event.isDeleted || event.reminderMinutes.isEmpty) return const [];
+    if (event.isDeleted || event.isCancelled || event.reminderMinutes.isEmpty) return const [];
 
     // 반복 일정인 경우 향후 370일 내 전개된 회차 중 미래 알림이 존재하는 가장 가까운 회차 선택
     final candidates = (event.rrule != null && event.rrule!.isNotEmpty) || event.isLunar
@@ -149,7 +163,9 @@ class ReminderScheduler {
     TodoItem todo, {
     required DateTime now,
   }) {
-    if (todo.isDeleted || todo.isCompleted || todo.reminders.isEmpty) return const [];
+    if (todo.isDeleted || todo.isCompleted || todo.isFreeMemo || todo.reminders.isEmpty) {
+      return const [];
+    }
 
     final specs = <ScheduledNotificationSpec>[];
     final uniqueLabels = todo.reminders.toSet().toList();
@@ -180,11 +196,13 @@ class ReminderScheduler {
 
   /// 단일 일정 알림 취소 후 재등록
   static Future<void> syncEventReminders(CalendarEvent event) async {
-    await NativePlatformBridge.cancelNotificationsByPrefix('ev_${event.id}_');
-    if (event.isDeleted) return;
+    final gw = gateway;
+    if (gw == null) return;
+    await gw.cancelByPrefix('ev_${event.id}_');
+    if (event.isDeleted || event.isCancelled) return;
     final specs = computeEventNotifications(event, now: DateTime.now());
     for (final s in specs) {
-      await NativePlatformBridge.scheduleLocalNotification(
+      await gw.schedule(
         id: s.id,
         title: s.title,
         body: s.body,
@@ -194,16 +212,18 @@ class ReminderScheduler {
   }
 
   static Future<void> cancelEventReminders(String eventId) async {
-    await NativePlatformBridge.cancelNotificationsByPrefix('ev_${eventId}_');
+    await gateway?.cancelByPrefix('ev_${eventId}_');
   }
 
   /// 단일 할 일 알림 취소 후 재등록 (완료/삭제 시 기존 예약 알림 즉시 제거)
   static Future<void> syncTodoReminders(TodoItem todo) async {
-    await NativePlatformBridge.cancelNotificationsByPrefix('todo_${todo.id}_');
-    if (todo.isDeleted || todo.isCompleted) return;
+    final gw = gateway;
+    if (gw == null) return;
+    await gw.cancelByPrefix('todo_${todo.id}_');
+    if (todo.isDeleted || todo.isCompleted || todo.isFreeMemo) return;
     final specs = computeTodoNotifications(todo, now: DateTime.now());
     for (final s in specs) {
-      await NativePlatformBridge.scheduleLocalNotification(
+      await gw.schedule(
         id: s.id,
         title: s.title,
         body: s.body,
@@ -213,7 +233,7 @@ class ReminderScheduler {
   }
 
   static Future<void> cancelTodoReminders(String todoId) async {
-    await NativePlatformBridge.cancelNotificationsByPrefix('todo_${todoId}_');
+    await gateway?.cancelByPrefix('todo_${todoId}_');
   }
 
   /// Undo 복원 또는 클라우드 동기화 직후 전체 알림 큐 정합성 재동기화
@@ -221,13 +241,15 @@ class ReminderScheduler {
     required List<CalendarEvent> events,
     required List<TodoItem> todos,
   }) async {
-    await NativePlatformBridge.cancelNotificationsByPrefix('ev_');
-    await NativePlatformBridge.cancelNotificationsByPrefix('todo_');
+    final gw = gateway;
+    if (gw == null) return;
+    await gw.cancelByPrefix('ev_');
+    await gw.cancelByPrefix('todo_');
     final now = DateTime.now();
     for (final ev in events) {
-      if (ev.isDeleted) continue;
+      if (ev.isDeleted || ev.isCancelled) continue;
       for (final s in computeEventNotifications(ev, now: now)) {
-        await NativePlatformBridge.scheduleLocalNotification(
+        await gw.schedule(
           id: s.id,
           title: s.title,
           body: s.body,
@@ -236,9 +258,9 @@ class ReminderScheduler {
       }
     }
     for (final td in todos) {
-      if (td.isDeleted || td.isCompleted) continue;
+      if (td.isDeleted || td.isCompleted || td.isFreeMemo) continue;
       for (final s in computeTodoNotifications(td, now: now)) {
-        await NativePlatformBridge.scheduleLocalNotification(
+        await gw.schedule(
           id: s.id,
           title: s.title,
           body: s.body,

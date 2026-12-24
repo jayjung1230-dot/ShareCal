@@ -34,7 +34,7 @@ class CalendarStickerCatalog {
     EmphasisColorDef(colorValue: 0xFFEA580C, label: '오렌지'),
     EmphasisColorDef(colorValue: 0xFFD97706, label: '골드'),
     EmphasisColorDef(colorValue: 0xFFBE185D, label: '로즈'),
-    EmphasisColorDef(colorValue: 0xFF4F46E5, label: '인디고'),
+    EmphasisColorDef(colorValue: 0xFF2F6F55, label: '인디고'),
   ];
 
   static const List<CalendarStickerDef> stickers = [
@@ -57,7 +57,7 @@ class CalendarStickerCatalog {
       label: '출장/여행',
       icon: Icons.flight_takeoff_rounded,
       bgColor: Color(0xFFE0F2FE),
-      fgColor: Color(0xFF0284C7),
+      fgColor: Color(0xFF3B6B8C),
     ),
     CalendarStickerDef(
       id: 'cake',
@@ -77,8 +77,8 @@ class CalendarStickerCatalog {
       id: 'brief',
       label: '중요 미팅',
       icon: Icons.work_rounded,
-      bgColor: Color(0xFFEDE9FE),
-      fgColor: Color(0xFF6D28D9),
+      bgColor: Color(0xFFEFECE8),
+      fgColor: Color(0xFF6B5B4E),
     ),
     CalendarStickerDef(
       id: 'target',

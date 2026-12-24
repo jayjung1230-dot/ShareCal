@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_today"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_today_short"
+        android:shortcutLongLabel="@string/shortcut_today_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.smartcal.calendar_app"
+            android:targetClass="com.smartcal.calendar_app.MainActivity"
+            android:data="sharecal://today" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="start_pomodoro"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_pomodoro_short"
+        android:shortcutLongLabel="@string/shortcut_pomodoro_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.smartcal.calendar_app"
+            android:targetClass="com.smartcal.calendar_app.MainActivity"
+            android:data="sharecal://pomodoro" />
+    </shortcut>
+</shortcuts>

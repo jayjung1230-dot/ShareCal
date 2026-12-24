@@ -45,14 +45,15 @@ class SharedCalendarsView extends ConsumerWidget {
       AppColors.violet.toARGB32(),
     ];
 
-    final createdId = await showDialog<String>(
+    String? createdId;
+    try {
+    createdId = await showDialog<String>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           title: Text(
             l10n.t('새 공동 달력 만들기', 'New Shared Calendar'),
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 440),
@@ -106,6 +107,7 @@ class SharedCalendarsView extends ConsumerWidget {
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<SharedCalendarRole>(
+                    borderRadius: AppRadius.dropdownBorder,
                     isExpanded: true,
                     initialValue: initialRole,
                     decoration: InputDecoration(labelText: l10n.t('초대 멤버 기본 권한', 'Default Permission')),
@@ -159,11 +161,16 @@ class SharedCalendarsView extends ConsumerWidget {
         ),
       ),
     );
+    } finally {
+      nameCtrl.dispose();
+      inviteEmailCtrl.dispose();
+    }
 
-    if (createdId != null && createdId.isNotEmpty && context.mounted) {
+    final targetId = createdId;
+    if (targetId != null && targetId.isNotEmpty && context.mounted) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => SharedCalendarDetailPage(calendarId: createdId),
+          builder: (_) => SharedCalendarDetailPage(calendarId: targetId),
         ),
       );
     }
@@ -213,7 +220,7 @@ class SharedCalendarsView extends ConsumerWidget {
                           Expanded(
                             child: Text(
                               cal.name,
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -228,7 +235,7 @@ class SharedCalendarsView extends ConsumerWidget {
                               l10n.t('멤버 $memberCount명', '$memberCount members'),
                               style: TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w600,
                                 color: cal.color,
                               ),
                             ),
@@ -262,12 +269,13 @@ class SharedCalendarsView extends ConsumerWidget {
       appBar: AppBar(
         title: Text(
           l10n.t('가족 · 커플 · 팀 공동 달력', 'Family · Couple · Team Shared Calendars'),
-          style: const TextStyle(fontWeight: FontWeight.w800),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
           FilledButton.tonalIcon(
+            style: AppButtonStyles.toolbarFilled,
             onPressed: () => _showCreateSharedCalendarDialog(context, ref),
-            icon: const Icon(Icons.group_add_rounded, size: 18),
+            icon: const Icon(Icons.group_add_rounded, size: 16),
             label: Text(l10n.t('새 공동 달력', 'New Shared')),
           ),
           const SizedBox(width: 12),
@@ -314,7 +322,7 @@ class SharedCalendarsView extends ConsumerWidget {
                             const SizedBox(height: 10),
                             Text(
                               l10n.t('아직 만든 공동 달력이 없습니다', 'No shared calendars yet'),
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                             ),
                             const SizedBox(height: 6),
                             Text(
@@ -369,14 +377,14 @@ class SharedCalendarDetailPage extends ConsumerWidget {
     final nameCtrl = TextEditingController();
     SharedCalendarRole role = SharedCalendarRole.writer;
 
+    try {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           title: Text(
             l10n.t('멤버 이메일 초대', 'Invite Member by Email'),
-            style: const TextStyle(fontWeight: FontWeight.w800),
+            style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 420),
@@ -404,6 +412,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<SharedCalendarRole>(
+                  borderRadius: AppRadius.dropdownBorder,
                   isExpanded: true,
                   initialValue: role,
                   decoration: InputDecoration(labelText: l10n.t('권한 설정', 'Permission')),
@@ -461,6 +470,10 @@ class SharedCalendarDetailPage extends ConsumerWidget {
         ),
       ),
     );
+    } finally {
+      emailCtrl.dispose();
+      nameCtrl.dispose();
+    }
   }
 
   Future<void> _shareInviteLink(BuildContext context, AppCalendar cal) async {
@@ -519,7 +532,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
             Expanded(
               child: Text(
                 cal.name,
-                style: const TextStyle(fontWeight: FontWeight.w800),
+                style: const TextStyle(fontWeight: FontWeight.w700),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -548,7 +561,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                   actions: [
                     TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(l10n.t('취소', 'Cancel'))),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
+                      style: AppButtonStyles.dangerFilled,
                       onPressed: () => Navigator.of(ctx).pop(true),
                       child: Text(l10n.t('삭제', 'Delete')),
                     ),
@@ -587,7 +600,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                               '참여 멤버 및 권한 (${cal.members.isEmpty ? 1 : cal.members.length}명)',
                               'Members & Permissions (${cal.members.isEmpty ? 1 : cal.members.length})',
                             ),
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5),
+                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5),
                           ),
                           Wrap(
                             spacing: 8,
@@ -633,7 +646,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                                   backgroundColor: cal.color.withValues(alpha: 0.14),
                                   child: Text(
                                     m.displayName.isNotEmpty ? m.displayName.substring(0, 1).toUpperCase() : '?',
-                                    style: TextStyle(color: cal.color, fontWeight: FontWeight.w800),
+                                    style: TextStyle(color: cal.color, fontWeight: FontWeight.w700),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
@@ -659,6 +672,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                                 ),
                                 const SizedBox(width: 8),
                                 DropdownButton<SharedCalendarRole>(
+                                  borderRadius: AppRadius.dropdownBorder,
                                   value: m.role,
                                   underline: const SizedBox.shrink(),
                                   items: SharedCalendarRole.values
@@ -724,7 +738,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                 children: [
                   Text(
                     l10n.t('공유 일정 (${calEvents.length})', 'Shared Events (${calEvents.length})'),
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: () => showEventOrTodoEditor(
@@ -762,7 +776,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                         leading: ev.stickerId != null
                             ? CalendarStickerBadge(stickerId: ev.stickerId!, size: 24)
                             : Icon(Icons.event_rounded, color: cal.color),
-                        title: Text(ev.title, style: const TextStyle(fontWeight: FontWeight.w800)),
+                        title: Text(ev.title, style: const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(
                           ev.locationName != null && ev.locationName!.isNotEmpty
                               ? '$dateLabel · ${ev.locationName}'
@@ -799,7 +813,7 @@ class SharedCalendarDetailPage extends ConsumerWidget {
                 children: [
                   Text(
                     l10n.t('공동 할 일 (${calTodos.length})', 'Shared To-Dos (${calTodos.length})'),
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                   ),
                   FilledButton.tonalIcon(
                     onPressed: () => showEventOrTodoEditor(

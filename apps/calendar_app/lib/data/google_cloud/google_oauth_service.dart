@@ -54,16 +54,47 @@ class GoogleSignInOutcome {
 /// 방식 2: 무서버 클라이언트 직접 원탭 Google OAuth 2.0 (RFC 7636 S256 PKCE + 무음 자동 갱신)
 /// - 개발자 서버로 토큰을 전송하지 않으며, CASA 유료 감사를 회피하는 비민감 스코프(drive.appdata) 우선 사용
 class GoogleOAuthService {
-  static const String clientId =
+  static const String _genericClientId =
       String.fromEnvironment('GOOGLE_OAUTH_CLIENT_ID', defaultValue: '');
-  static const String clientSecret =
+  static const String _androidClientId =
+      String.fromEnvironment('GOOGLE_ANDROID_CLIENT_ID', defaultValue: '');
+  static const String _desktopClientId =
+      String.fromEnvironment('GOOGLE_DESKTOP_CLIENT_ID', defaultValue: '');
+  static const String _genericClientSecret =
       String.fromEnvironment('GOOGLE_OAUTH_CLIENT_SECRET', defaultValue: '');
+  static const String _desktopClientSecret =
+      String.fromEnvironment('GOOGLE_DESKTOP_CLIENT_SECRET', defaultValue: '');
 
-  /// 권장 스코프: 이메일 프로필 + 앱 전용 숨김 폴더(appDataFolder) + 공동 달력/일정(calendar)
+  static bool get _isDesktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  /// 플랫폼별 OAuth Client ID 자동 선택 (Android / Desktop 분리 지원)
+  static String get clientId {
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        _androidClientId.trim().isNotEmpty) {
+      return _androidClientId.trim();
+    }
+    if (_isDesktop && _desktopClientId.trim().isNotEmpty) {
+      return _desktopClientId.trim();
+    }
+    return _genericClientId.trim();
+  }
+
+  static String get clientSecret {
+    if (_isDesktop && _desktopClientSecret.trim().isNotEmpty) {
+      return _desktopClientSecret.trim();
+    }
+    return _genericClientSecret.trim();
+  }
+
+  /// 권장 스코프: 이메일 프로필 + 앱 전용 숨김 폴더(appDataFolder) + 공동 달력/일정(calendar) + Tasks(tasks)
   static const String defaultScopes =
-      'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar';
+      'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/tasks';
 
-  static bool get isConfigured => clientId.trim().isNotEmpty;
+  static bool get isConfigured => clientId.isNotEmpty;
 
   /// Android/iOS Client ID(xxx.apps.googleusercontent.com) -> 역순 커스텀 스킴 산출
   static String? reversedClientIdScheme(String rawClientId) {
@@ -197,10 +228,10 @@ class GoogleOAuthService {
             ? '${tokens.email} 계정이 연결되었습니다.'
             : 'Google 계정이 연결되었습니다.',
       );
-    } catch (_) {
-      return const GoogleSignInOutcome(
+    } catch (e) {
+      return GoogleSignInOutcome(
         success: false,
-        message: '오프라인 상태이거나 Google 인증 창을 열 수 없습니다.',
+        message: 'Google 인증 창을 열 수 없습니다. ($e)',
       );
     } finally {
       await server?.close(force: true);
@@ -286,7 +317,7 @@ class GoogleOAuthService {
       return current;
     }
 
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final req = await client.postUrl(Uri.parse('https://oauth2.googleapis.com/token'));
       req.headers.contentType = ContentType('application', 'x-www-form-urlencoded');
@@ -321,7 +352,7 @@ class GoogleOAuthService {
     required String redirectUri,
     required String codeVerifier,
   }) async {
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final req = await client.postUrl(Uri.parse('https://oauth2.googleapis.com/token'));
       req.headers.contentType = ContentType('application', 'x-www-form-urlencoded');

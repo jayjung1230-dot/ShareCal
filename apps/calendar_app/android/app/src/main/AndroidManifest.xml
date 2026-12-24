@@ -4,10 +4,12 @@
     <uses-permission android:name="android.permission.READ_CALENDAR"/>
     <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
         android:label="ShareCal"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:resizeableActivity="true">
         <activity
             android:name=".MainActivity"
@@ -27,6 +29,11 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Android 앱 단축어 & Google 어시스턴트 연동 -->
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -37,6 +44,17 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="com.googleusercontent.apps.883828252758-i3e9aehi72ic5rpos9dac7es81air504"/>
+            </intent-filter>
+            <!-- 다른 앱(카카오톡 · 리로스쿨 · 갤러리 등)에서 텍스트/공지 이미지 공유 수신 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
@@ -60,6 +78,45 @@
         <receiver
             android:name=".ReminderReceiver"
             android:exported="false" />
+
+        <!-- Android 홈 화면 오늘 일정·할 일·근무표 통합 위젯 -->
+        <receiver
+            android:name=".ShareCalWidgetProvider"
+            android:label="ShareCal 오늘 일정"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sharecal_widget_info" />
+        </receiver>
+
+        <!-- Android 홈 화면 기념일 · D-Day 카운트다운 위젯 -->
+        <receiver
+            android:name=".ShareCalDdayWidgetProvider"
+            android:label="ShareCal 기념일 · D-Day"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sharecal_dday_widget_info" />
+        </receiver>
+
+        <!-- Android 홈 화면 포모도로 집중 타이머 위젯 -->
+        <receiver
+            android:name=".ShareCalPomodoroWidgetProvider"
+            android:label="ShareCal 포모도로 타이머"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sharecal_pomodoro_widget_info" />
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -15,8 +15,83 @@ class DeviceCalendarSyncResult {
   });
 }
 
+class SharedCapturePayload {
+  final String? text;
+  final String? imagePath;
+  final String source;
+  final int receivedAtMs;
+
+  const SharedCapturePayload({
+    this.text,
+    this.imagePath,
+    required this.source,
+    required this.receivedAtMs,
+  });
+
+  bool get hasContent =>
+      (text != null && text!.trim().isNotEmpty) ||
+      (imagePath != null && imagePath!.trim().isNotEmpty);
+
+  static SharedCapturePayload? fromMap(Map<dynamic, dynamic>? raw) {
+    if (raw == null) return null;
+    final payload = SharedCapturePayload(
+      text: raw['text']?.toString(),
+      imagePath: raw['imagePath']?.toString(),
+      source: raw['source']?.toString() ?? 'android_share',
+      receivedAtMs: (raw['receivedAtMs'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch,
+    );
+    return payload.hasContent ? payload : null;
+  }
+}
+
 class NativePlatformBridge {
   static const _channel = MethodChannel('com.smartcal/native');
+  static void Function(SharedCapturePayload payload)? _incomingShareListener;
+  static bool _channelHandlerBound = false;
+
+  /// Warm Start 시 네이티브(Android ACTION_SEND 등)가 푸시하는 공유 페이로드 리스너 등록
+  static void setIncomingShareHandler(
+    void Function(SharedCapturePayload payload)? listener,
+  ) {
+    _incomingShareListener = listener;
+    if (!_channelHandlerBound) {
+      _channelHandlerBound = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'onIncomingShare' && call.arguments is Map) {
+          final parsed = SharedCapturePayload.fromMap(
+            call.arguments as Map<dynamic, dynamic>,
+          );
+          if (parsed != null) {
+            _incomingShareListener?.call(parsed);
+          }
+        }
+      });
+    }
+  }
+
+  /// Cold Start 시 네이티브 버퍼에 대기 중인 공유 페이로드 1회 조회 및 소비
+  static Future<SharedCapturePayload?> getPendingIncomingShare() async {
+    try {
+      final raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getPendingIncomingShare');
+      return SharedCapturePayload.fromMap(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 온디바이스 한국어 OCR (Android ML Kit 내장)로 이미지에서 텍스트 추출
+  static Future<String> extractImageText(String imagePath) async {
+    try {
+      final text = await _channel.invokeMethod<String>('extractImageText', {
+        'imagePath': imagePath,
+      });
+      return (text ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
 
   /// iOS/macOS EventKit 및 Android CalendarContract에서 실제 기기 기본 달력과 일정을 읽어옴
   /// (앱에 직접 연결된 Google 이메일과 동일한 기기 내 달력은 자동 중복 숨김 처리)
@@ -250,6 +325,52 @@ class NativePlatformBridge {
   static Future<bool> deleteSecureValue(String key) async {
     try {
       final res = await _channel.invokeMethod<bool>('deleteSecureValue', {'key': key});
+      return res ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 날씨 조회용 기기 거친 위치(위도·경도) 조회 — 권한 거부·미지원 시 null 반환(도시 선택 폴백)
+  static Future<({double lat, double lon})?> getCoarseLocation() async {
+    try {
+      final raw = await _channel.invokeMethod<dynamic>('getCoarseLocation');
+      if (raw is Map) {
+        final lat = (raw['lat'] as num?)?.toDouble();
+        final lon = (raw['lon'] as num?)?.toDouble();
+        if (lat != null && lon != null) {
+          return (lat: lat, lon: lon);
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// macOS 상단 메뉴바 미니 위젯 & Android/iOS 홈 화면 위젯(일정 · 기념일/D-Day · 포모도로) 스냅샷 전달
+  /// null 필드는 네이티브 측 기존 값을 보존하여 포모도로/일정 갱신 간 덮어쓰기를 방지함
+  static Future<bool> updateHomeWidgetSnapshot({
+    required String title,
+    required String summary,
+    required List<String> lines,
+    List<String>? ddayLines,
+    String? todayShiftLabel,
+    String? pomodoroStatus,
+    String? pomodoroRemaining,
+    bool? pomodoroRunning,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<bool>('updateHomeWidget', {
+        'title': title,
+        'summary': summary,
+        'lines': lines,
+        'ddayLines': ?ddayLines,
+        'todayShiftLabel': ?todayShiftLabel,
+        'pomodoroStatus': ?pomodoroStatus,
+        'pomodoroRemaining': ?pomodoroRemaining,
+        'pomodoroRunning': ?pomodoroRunning,
+      });
       return res ?? false;
     } catch (_) {
       return false;

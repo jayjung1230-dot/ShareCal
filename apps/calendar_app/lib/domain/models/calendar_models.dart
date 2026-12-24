@@ -1,5 +1,8 @@
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
+import 'anniversary_models.dart';
+
+export 'anniversary_models.dart';
 
 enum CalendarSourceType {
   localOnly,
@@ -217,6 +220,11 @@ class CalendarEvent {
   final bool isMustKeep;
   final String? stickerId;
   final int? emphasisColorValue;
+  final AnniversaryKind? anniversaryKind;
+  final DateTime? anniversaryOriginDate;
+  final List<GiftHistoryEntry> giftHistory;
+  final bool isCancelled;
+  final String? googleEventId;
   final int updatedAtMs;
   final bool isDeleted;
 
@@ -244,6 +252,11 @@ class CalendarEvent {
     this.isMustKeep = false,
     this.stickerId,
     this.emphasisColorValue,
+    this.anniversaryKind,
+    this.anniversaryOriginDate,
+    this.giftHistory = const [],
+    this.isCancelled = false,
+    this.googleEventId,
     required this.updatedAtMs,
     this.isDeleted = false,
   });
@@ -280,6 +293,13 @@ class CalendarEvent {
     bool clearSticker = false,
     int? emphasisColorValue,
     bool clearEmphasisColor = false,
+    AnniversaryKind? anniversaryKind,
+    bool clearAnniversaryKind = false,
+    DateTime? anniversaryOriginDate,
+    bool clearAnniversaryOriginDate = false,
+    List<GiftHistoryEntry>? giftHistory,
+    bool? isCancelled,
+    String? googleEventId,
     int? updatedAtMs,
     bool? isDeleted,
   }) {
@@ -307,6 +327,13 @@ class CalendarEvent {
       isMustKeep: isMustKeep ?? this.isMustKeep,
       stickerId: clearSticker ? null : (stickerId ?? this.stickerId),
       emphasisColorValue: clearEmphasisColor ? null : (emphasisColorValue ?? this.emphasisColorValue),
+      anniversaryKind: clearAnniversaryKind ? null : (anniversaryKind ?? this.anniversaryKind),
+      anniversaryOriginDate: clearAnniversaryOriginDate
+          ? null
+          : (anniversaryOriginDate ?? this.anniversaryOriginDate),
+      giftHistory: giftHistory ?? this.giftHistory,
+      isCancelled: isCancelled ?? this.isCancelled,
+      googleEventId: googleEventId ?? this.googleEventId,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
       isDeleted: isDeleted ?? this.isDeleted,
     );
@@ -336,6 +363,11 @@ class CalendarEvent {
         'isMustKeep': isMustKeep,
         'stickerId': stickerId,
         'emphasisColorValue': emphasisColorValue,
+        'anniversaryKind': anniversaryKind?.name,
+        'anniversaryOriginDate': anniversaryOriginDate?.toIso8601String(),
+        'giftHistory': giftHistory.map((g) => g.toJson()).toList(),
+        'isCancelled': isCancelled,
+        'googleEventId': googleEventId,
         'updatedAtMs': updatedAtMs,
         'isDeleted': isDeleted,
       };
@@ -346,8 +378,8 @@ class CalendarEvent {
         categoryId: json['categoryId'] as String,
         title: json['title'] as String,
         isAllDay: json['isAllDay'] as bool? ?? false,
-        startAt: DateTime.parse(json['startAt'] as String),
-        endAt: DateTime.parse(json['endAt'] as String),
+        startAt: DateTime.tryParse(json['startAt']?.toString() ?? '') ?? DateTime.now(),
+        endAt: DateTime.tryParse(json['endAt']?.toString() ?? '') ?? DateTime.now().add(const Duration(hours: 1)),
         timezone: json['timezone'] as String? ?? 'Asia/Seoul',
         rrule: json['rrule'] as String?,
         isLunar: json['isLunar'] as bool? ?? false,
@@ -364,12 +396,32 @@ class CalendarEvent {
         isMustKeep: json['isMustKeep'] as bool? ?? false,
         stickerId: json['stickerId'] as String?,
         emphasisColorValue: json['emphasisColorValue'] as int?,
+        anniversaryKind: AnniversaryKind.tryParse(json['anniversaryKind']?.toString()),
+        anniversaryOriginDate: json['anniversaryOriginDate'] != null
+            ? DateTime.tryParse(json['anniversaryOriginDate'].toString())
+            : null,
+        giftHistory: ((json['giftHistory'] as List?) ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map(GiftHistoryEntry.fromJson)
+            .toList(),
+        isCancelled: json['isCancelled'] as bool? ?? false,
+        googleEventId: json['googleEventId'] as String?,
         updatedAtMs: json['updatedAtMs'] as int? ?? 0,
         isDeleted: json['isDeleted'] as bool? ?? false,
       );
 }
 
 /// 마감일(Due Date) + 미리 알림 + 필수 강조/스티커 지원 기본 To-Do 모델
+/// 포스트잇 메모 색지 6종 (null = 기본 화이트)
+const List<int?> kTodoNotePaperColors = [
+  null,
+  0xFFFEF9C3, // 노랑
+  0xFFDCFCE7, // 민트
+  0xFFE0F2FE, // 스카이
+  0xFFF1ECE6, // 라벤더
+  0xFFFFEDD5, // 피치
+];
+
 class TodoItem {
   final String id;
   final String calendarId;
@@ -379,10 +431,22 @@ class TodoItem {
   final DateTime dueDate;
   final String? dueTime; // e.g. "17:00"
   final bool autoRollover;
+  /// 반복 할 일 주기 ('DAILY' | 'WEEKLY' | 'MONTHLY' | null)
+  final String? repeatRule;
+  /// 고정 지출·구독 리마인더용 예정 금액 (원 단위, 선택)
+  final int? amountWon;
   final List<String> reminders; // e.g. ["하루 전 09:00", "1시간 전"]
   final bool isMustKeep;
   final String? stickerId;
   final int? emphasisColorValue;
+  /// true면 마감일 없는 자유 메모 (달력 셀 미표시, 포스트잇 보드 및 Google Tasks 표시)
+  final bool isFreeMemo;
+  /// true면 리스트·메모 보드 최상단 📌 고정
+  final bool isPinned;
+  /// 포스트잇 색지 컬러 (kTodoNotePaperColors)
+  final int? noteColorValue;
+  /// Google Tasks API v1 (@default 목록) 매핑 ID
+  final String? googleTaskId;
   final bool isCompleted;
   final int? completedAtMs;
   final int updatedAtMs;
@@ -397,10 +461,16 @@ class TodoItem {
     required this.dueDate,
     this.dueTime,
     this.autoRollover = true,
+    this.repeatRule,
+    this.amountWon,
     this.reminders = const ['당일 09:00'],
     this.isMustKeep = false,
     this.stickerId,
     this.emphasisColorValue,
+    this.isFreeMemo = false,
+    this.isPinned = false,
+    this.noteColorValue,
+    this.googleTaskId,
     this.isCompleted = false,
     this.completedAtMs,
     required this.updatedAtMs,
@@ -417,12 +487,21 @@ class TodoItem {
     DateTime? dueDate,
     String? dueTime,
     bool? autoRollover,
+    String? repeatRule,
+    bool clearRepeatRule = false,
+    int? amountWon,
+    bool clearAmountWon = false,
     List<String>? reminders,
     bool? isMustKeep,
     String? stickerId,
     bool clearSticker = false,
     int? emphasisColorValue,
     bool clearEmphasisColor = false,
+    bool? isFreeMemo,
+    bool? isPinned,
+    int? noteColorValue,
+    bool clearNoteColor = false,
+    String? googleTaskId,
     bool? isCompleted,
     int? completedAtMs,
     bool clearCompletedAt = false,
@@ -438,10 +517,16 @@ class TodoItem {
       dueDate: dueDate ?? this.dueDate,
       dueTime: dueTime ?? this.dueTime,
       autoRollover: autoRollover ?? this.autoRollover,
+      repeatRule: clearRepeatRule ? null : (repeatRule ?? this.repeatRule),
+      amountWon: clearAmountWon ? null : (amountWon ?? this.amountWon),
       reminders: reminders ?? this.reminders,
       isMustKeep: isMustKeep ?? this.isMustKeep,
       stickerId: clearSticker ? null : (stickerId ?? this.stickerId),
       emphasisColorValue: clearEmphasisColor ? null : (emphasisColorValue ?? this.emphasisColorValue),
+      isFreeMemo: isFreeMemo ?? this.isFreeMemo,
+      isPinned: isPinned ?? this.isPinned,
+      noteColorValue: clearNoteColor ? null : (noteColorValue ?? this.noteColorValue),
+      googleTaskId: googleTaskId ?? this.googleTaskId,
       isCompleted: isCompleted ?? this.isCompleted,
       completedAtMs: clearCompletedAt ? null : (completedAtMs ?? this.completedAtMs),
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
@@ -458,10 +543,16 @@ class TodoItem {
         'dueDate': dueDate.toIso8601String(),
         'dueTime': dueTime,
         'autoRollover': autoRollover,
+        'repeatRule': repeatRule,
+        if (amountWon != null) 'amountWon': amountWon,
         'reminders': reminders,
         'isMustKeep': isMustKeep,
         'stickerId': stickerId,
         'emphasisColorValue': emphasisColorValue,
+        'isFreeMemo': isFreeMemo,
+        'isPinned': isPinned,
+        'noteColorValue': ?noteColorValue,
+        'googleTaskId': ?googleTaskId,
         'isCompleted': isCompleted,
         'completedAtMs': completedAtMs,
         'updatedAtMs': updatedAtMs,
@@ -474,13 +565,19 @@ class TodoItem {
         categoryId: json['categoryId'] as String,
         title: json['title'] as String,
         memo: json['memo'] as String?,
-        dueDate: DateTime.parse(json['dueDate'] as String),
+        dueDate: DateTime.tryParse(json['dueDate']?.toString() ?? '') ?? DateTime.now(),
         dueTime: json['dueTime'] as String?,
         autoRollover: json['autoRollover'] as bool? ?? true,
+        repeatRule: json['repeatRule'] as String?,
+        amountWon: (json['amountWon'] as num?)?.toInt(),
         reminders: (json['reminders'] as List?)?.cast<String>() ?? const ['당일 09:00'],
         isMustKeep: json['isMustKeep'] as bool? ?? false,
         stickerId: json['stickerId'] as String?,
         emphasisColorValue: json['emphasisColorValue'] as int?,
+        isFreeMemo: json['isFreeMemo'] as bool? ?? false,
+        isPinned: json['isPinned'] as bool? ?? false,
+        noteColorValue: (json['noteColorValue'] as num?)?.toInt(),
+        googleTaskId: json['googleTaskId'] as String?,
         isCompleted: json['isCompleted'] as bool? ?? false,
         completedAtMs: json['completedAtMs'] as int?,
         updatedAtMs: json['updatedAtMs'] as int? ?? 0,
@@ -615,7 +712,7 @@ class ScheduledShare {
         id: json['id'] as String,
         eventId: json['eventId'] as String,
         label: json['label'] as String,
-        triggerAt: DateTime.parse(json['triggerAt'] as String),
+        triggerAt: DateTime.tryParse(json['triggerAt']?.toString() ?? '') ?? DateTime.now(),
         customMessage: json['customMessage'] as String,
         recipients: ((json['recipients'] as List?) ?? [])
             .map((e) => ScheduledShareRecipient.fromJson(e as Map<String, dynamic>))

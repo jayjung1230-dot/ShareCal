@@ -104,7 +104,7 @@ class AppL10n {
         return 'Gold';
       case 0xFFBE185D:
         return 'Rose';
-      case 0xFF4F46E5:
+      case 0xFF2F6F55:
         return 'Indigo';
       default:
         return fallbackKo;

@@ -14,6 +14,9 @@ class AiExtractedSchedule {
   final String categoryId;
   final String? location;
   final String? dueTime;
+  final bool hasExplicitDate;
+  final bool suggestedDday;
+  final String? extractedMemo;
 
   const AiExtractedSchedule({
     required this.isTodo,
@@ -28,6 +31,9 @@ class AiExtractedSchedule {
     required this.categoryId,
     this.location,
     this.dueTime,
+    this.hasExplicitDate = true,
+    this.suggestedDday = false,
+    this.extractedMemo,
   });
 }
 
@@ -53,14 +59,19 @@ class AiExtractorService {
     DateTime startDate = DateTime(ref.year, ref.month, ref.day);
     DateTime endDate = startDate;
     bool isAllDay = false;
+    bool hasExplicitDate = false;
 
     // 1) 상대 날짜 인식 (오늘, 내일, 모레, 다음 주 요일, 이번 주 요일)
     if (cleaned.contains('모레')) {
       startDate = startDate.add(const Duration(days: 2));
       endDate = startDate;
+      hasExplicitDate = true;
     } else if (cleaned.contains('내일')) {
       startDate = startDate.add(const Duration(days: 1));
       endDate = startDate;
+      hasExplicitDate = true;
+    } else if (cleaned.contains('오늘')) {
+      hasExplicitDate = true;
     }
 
     const weekdayMap = {'월': 1, '화': 2, '수': 3, '목': 4, '금': 5, '토': 6, '일': 7};
@@ -73,31 +84,49 @@ class AiExtractorService {
       final nextMonday = startDate.add(Duration(days: daysUntilNextMonday == 0 ? 7 : daysUntilNextMonday));
       startDate = nextMonday.add(Duration(days: targetWd - 1));
       endDate = startDate;
+      hasExplicitDate = true;
     } else if (thisWeekMatch != null) {
       final targetWd = weekdayMap[thisWeekMatch.group(2)!] ?? startDate.weekday;
       int diff = targetWd - startDate.weekday;
       if (diff < 0) diff += 7;
       startDate = startDate.add(Duration(days: diff));
       endDate = startDate;
+      hasExplicitDate = true;
     }
 
-    // 2) 명시적 월/일 및 며칠간 기간(연속 연결선 일정) 인식: 예) 12월 24일~26일, 12/2~12/5
-    final rangeMatch = RegExp(r'(\d{1,2})\s*[월/.\-]\s*(\d{1,2})\s*일?\s*[~\-부터]\s*(?:(\d{1,2})\s*[월/.\-]\s*)?(\d{1,2})\s*일?').firstMatch(cleaned);
-    final singleDateMatch = RegExp(r'(\d{1,2})\s*[월/]\s*(\d{1,2})\s*일?').firstMatch(cleaned);
+    // 2) 명시적 연/월/일 및 며칠간 기간(요일 괄호 포함: 2026년 12월 9일(수) ~ 12월 15일(화), 12/2~12/5)
+    final rangeMatch = RegExp(
+      r'(?:(\d{4})\s*[년./-]\s*)?(\d{1,2})\s*[월/.\-]\s*(\d{1,2})\s*일?(?:\s*\([월화수목금토일]\))?\s*[~\-부터]\s*(?:(\d{4})\s*[년./-]\s*)?(?:(\d{1,2})\s*[월/.\-]\s*)?(\d{1,2})\s*일?(?:\s*\([월화수목금토일]\))?',
+    ).firstMatch(cleaned);
+
+    // 가정통신문 하단 발행일(예: "2026년 12월 4일\nOO학교장") 오인 방지를 위해 본문에서 단일 날짜 탐색
+    final bodyWithoutFooterDate = cleaned.replaceAll(
+      RegExp(r'\d{4}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일\s*\n[^\n]{0,20}(학교장|원장|교장|안내)'),
+      '',
+    );
+    final singleDateMatch = RegExp(
+      r'(?:(\d{4})\s*[년./-]\s*)?(\d{1,2})\s*[월/]\s*(\d{1,2})\s*일?',
+    ).firstMatch(bodyWithoutFooterDate);
 
     if (rangeMatch != null) {
-      final m1 = int.tryParse(rangeMatch.group(1)!) ?? ref.month;
-      final d1 = int.tryParse(rangeMatch.group(2)!) ?? ref.day;
-      final m2 = int.tryParse(rangeMatch.group(3) ?? '') ?? m1;
-      final d2 = int.tryParse(rangeMatch.group(4)!) ?? d1;
-      startDate = DateTime(ref.year, m1.clamp(1, 12), d1.clamp(1, 31));
-      endDate = DateTime(ref.year, m2.clamp(1, 12), d2.clamp(1, 31));
+      final y1 = int.tryParse(rangeMatch.group(1) ?? '') ?? ref.year;
+      final m1 = int.tryParse(rangeMatch.group(2)!) ?? ref.month;
+      final d1 = int.tryParse(rangeMatch.group(3)!) ?? ref.day;
+      final y2 = int.tryParse(rangeMatch.group(4) ?? '') ?? y1;
+      final m2 = int.tryParse(rangeMatch.group(5) ?? '') ?? m1;
+      final d2 = int.tryParse(rangeMatch.group(6)!) ?? d1;
+      startDate = DateTime(y1, m1.clamp(1, 12), d1.clamp(1, 31));
+      endDate = DateTime(y2, m2.clamp(1, 12), d2.clamp(1, 31));
+      if (endDate.isBefore(startDate)) endDate = startDate;
       if (endDate.isAfter(startDate)) isAllDay = true;
+      hasExplicitDate = true;
     } else if (singleDateMatch != null) {
-      final m1 = int.tryParse(singleDateMatch.group(1)!) ?? ref.month;
-      final d1 = int.tryParse(singleDateMatch.group(2)!) ?? ref.day;
-      startDate = DateTime(ref.year, m1.clamp(1, 12), d1.clamp(1, 31));
+      final y1 = int.tryParse(singleDateMatch.group(1) ?? '') ?? ref.year;
+      final m1 = int.tryParse(singleDateMatch.group(2)!) ?? ref.month;
+      final d1 = int.tryParse(singleDateMatch.group(3)!) ?? ref.day;
+      startDate = DateTime(y1, m1.clamp(1, 12), d1.clamp(1, 31));
       endDate = startDate;
+      hasExplicitDate = true;
     }
 
     // "N박 M일" 기간 인식
@@ -106,6 +135,7 @@ class AiExtractorService {
       final nights = int.tryParse(nightsMatch.group(1)!) ?? 1;
       endDate = startDate.add(Duration(days: nights));
       isAllDay = true;
+      hasExplicitDate = true;
     }
 
     // 3) 시간 인식: 예) 오후 2시 30분, 저녁 7시, 14:30
@@ -166,14 +196,23 @@ class AiExtractorService {
       categoryId = 'cat_work';
     }
 
-    // 6) 깔끔한 제목 정리
-    String cleanTitle = cleaned
-        .replaceAll(RegExp(r'(이번\s*주|다음\s*주|담주|오늘|내일|모레)\s*([월화수목금토일](요일|욜))?'), '')
-        .replaceAll(RegExp(r'(오전|아침|오후|저녁|밤)?\s*\d{1,2}\s*시(\s*\d{1,2}\s*분|\s*반)?(에)?'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (cleanTitle.isEmpty) cleanTitle = cleaned;
-    if (cleanTitle.length > 28) cleanTitle = cleanTitle.substring(0, 28);
+    // 6) 깔끔한 제목 정리 (가정통신문 <제목> / ◆제목◆ 우선 인식)
+    final bracketTitleMatch = RegExp(r'[<《〈\[◆]\s*([^>\n》〉\]◆]{4,48})\s*[>》〉\]◆]').firstMatch(cleaned);
+    String cleanTitle;
+    if (bracketTitleMatch != null) {
+      cleanTitle = bracketTitleMatch.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
+    } else {
+      cleanTitle = cleaned
+          .replaceAll(RegExp(r'(이번\s*주|다음\s*주|담주|오늘|내일|모레)\s*([월화수목금토일](요일|욜))?'), '')
+          .replaceAll(RegExp(r'(오전|아침|오후|저녁|밤)?\s*\d{1,2}\s*시(\s*\d{1,2}\s*분|\s*반)?(에)?'), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (cleanTitle.isEmpty) cleanTitle = cleaned;
+      if (cleanTitle.length > 28) cleanTitle = cleanTitle.substring(0, 28);
+    }
+
+    final suggestedDday = RegExp(r'(기말고사|중간고사|수능|모의고사|시험|평가|발표|마감)').hasMatch(cleaned);
+    final extractedMemo = cleaned.length > 40 ? cleaned : null;
 
     return AiExtractedSchedule(
       isTodo: isTodo,
@@ -190,6 +229,9 @@ class AiExtractorService {
       dueTime: isTodo
           ? '${startHour.toString().padLeft(2, '0')}:${startMinute.toString().padLeft(2, '0')}'
           : null,
+      hasExplicitDate: hasExplicitDate,
+      suggestedDday: suggestedDday,
+      extractedMemo: extractedMemo,
     );
   }
 

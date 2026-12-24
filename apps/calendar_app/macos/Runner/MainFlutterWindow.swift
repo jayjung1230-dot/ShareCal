@@ -1,5 +1,6 @@
 import Cocoa
 import Contacts
+import CoreLocation
 import EventKit
 import FlutterMacOS
 import Security
@@ -7,6 +8,7 @@ import UserNotifications
 
 class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
   private static let eventStore = EKEventStore()
+  private var statusItem: NSStatusItem?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -83,6 +85,42 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         let args = call.arguments as? [String: Any]
         let key = (args?["key"] as? String) ?? ""
         result(Self.deleteKeychainValue(key: key))
+      case "getCoarseLocation":
+        let manager = CLLocationManager()
+        let status = manager.authorizationStatus
+        if status == .authorizedAlways || status == .authorized {
+          if let loc = manager.location {
+            result(["lat": loc.coordinate.latitude, "lon": loc.coordinate.longitude])
+          } else {
+            manager.startUpdatingLocation()
+            result(nil)
+          }
+        } else {
+          manager.requestWhenInUseAuthorization()
+          result(nil)
+        }
+      case "updateHomeWidget":
+        let args = call.arguments as? [String: Any]
+        let defaults = UserDefaults.standard
+        let title = (args?["title"] as? String) ?? "ShareCal"
+        let summary = (args?["summary"] as? String) ?? ""
+        let lines = (args?["lines"] as? [String]) ?? []
+        let ddayLines = (args?["ddayLines"] as? [String]) ?? (defaults.stringArray(forKey: "sharecal_widget_ddays") ?? [])
+        let todayShift = (args?["todayShiftLabel"] as? String) ?? (defaults.string(forKey: "sharecal_widget_shift") ?? "")
+        let pomodoroStatus = (args?["pomodoroStatus"] as? String) ?? (defaults.string(forKey: "sharecal_widget_pomodoro") ?? "")
+        let pomodoroRemaining = (args?["pomodoroRemaining"] as? String) ?? (defaults.string(forKey: "sharecal_widget_pomodoro_rem") ?? "")
+        let pomodoroRunning = (args?["pomodoroRunning"] as? Bool) ?? defaults.bool(forKey: "sharecal_widget_pomodoro_run")
+        self?.updateMenuBarWidget(
+          title: title,
+          summary: summary,
+          lines: lines,
+          ddayLines: ddayLines,
+          todayShift: todayShift,
+          pomodoroStatus: pomodoroStatus,
+          pomodoroRemaining: pomodoroRemaining,
+          pomodoroRunning: pomodoroRunning
+        )
+        result(true)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -97,6 +135,84 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
     completionHandler([.banner, .sound, .list])
+  }
+
+  private func updateMenuBarWidget(
+    title: String,
+    summary: String,
+    lines: [String],
+    ddayLines: [String],
+    todayShift: String,
+    pomodoroStatus: String,
+    pomodoroRemaining: String,
+    pomodoroRunning: Bool
+  ) {
+    // WidgetKit 공유 대비 UserDefaults 저장
+    let defaults = UserDefaults.standard
+    defaults.set(title, forKey: "sharecal_widget_title")
+    defaults.set(summary, forKey: "sharecal_widget_summary")
+    defaults.set(lines, forKey: "sharecal_widget_lines")
+    defaults.set(ddayLines, forKey: "sharecal_widget_ddays")
+    defaults.set(todayShift, forKey: "sharecal_widget_shift")
+    defaults.set(pomodoroStatus, forKey: "sharecal_widget_pomodoro")
+    defaults.set(pomodoroRemaining, forKey: "sharecal_widget_pomodoro_rem")
+    defaults.set(pomodoroRunning, forKey: "sharecal_widget_pomodoro_run")
+
+    DispatchQueue.main.async {
+      if self.statusItem == nil {
+        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+      }
+      guard let item = self.statusItem else { return }
+      if let button = item.button {
+        let symbolName = pomodoroRunning ? "timer" : "calendar"
+        if let img = NSImage(systemSymbolName: symbolName, accessibilityDescription: "ShareCal") {
+          img.isTemplate = true
+          button.image = img
+          button.imagePosition = .imageLeading
+        }
+        button.title = pomodoroRunning && !pomodoroRemaining.isEmpty
+          ? " \(pomodoroRemaining)"
+          : " ShareCal"
+      }
+      let menu = NSMenu()
+      let headerItem = NSMenuItem(title: "\(title)  ·  \(summary)", action: nil, keyEquivalent: "")
+      headerItem.isEnabled = false
+      menu.addItem(headerItem)
+      if !todayShift.isEmpty {
+        let shiftItem = NSMenuItem(title: todayShift, action: nil, keyEquivalent: "")
+        shiftItem.isEnabled = false
+        menu.addItem(shiftItem)
+      }
+      if !pomodoroStatus.isEmpty {
+        let pomoItem = NSMenuItem(title: pomodoroStatus, action: nil, keyEquivalent: "")
+        pomoItem.isEnabled = false
+        menu.addItem(pomoItem)
+      }
+      if !ddayLines.isEmpty {
+        menu.addItem(NSMenuItem.separator())
+        for d in ddayLines.prefix(3) {
+          let dItem = NSMenuItem(title: d, action: nil, keyEquivalent: "")
+          dItem.isEnabled = false
+          menu.addItem(dItem)
+        }
+      }
+      menu.addItem(NSMenuItem.separator())
+      for line in lines.prefix(7) {
+        let entry = NSMenuItem(title: line, action: nil, keyEquivalent: "")
+        entry.isEnabled = false
+        menu.addItem(entry)
+      }
+      menu.addItem(NSMenuItem.separator())
+      let openItem = NSMenuItem(title: "ShareCal 열기", action: #selector(self.activateShareCalWindow), keyEquivalent: "o")
+      openItem.target = self
+      menu.addItem(openItem)
+      item.menu = menu
+    }
+  }
+
+  @objc private func activateShareCalWindow() {
+    NSApp.activate(ignoringOtherApps: true)
+    self.makeKeyAndOrderFront(nil)
   }
 
   private func presentMacShareSheet(text: String, imageData: Data?) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_today_short">오늘 일정</string>
+    <string name="shortcut_today_long">ShareCal 오늘 일정 보기</string>
+    <string name="shortcut_pomodoro_short">포모도로 집중</string>
+    <string name="shortcut_pomodoro_long">ShareCal 포모도로 타이머 열기</string>
+</resources>

@@ -137,15 +137,15 @@ class AdaptiveLayoutSpec {
   bool get isTabletOrLarger => !isCompact;
 
   AdaptiveNavKind get navigationKind {
-    switch (sizeClass) {
-      case WindowSizeClass.compact:
-        return AdaptiveNavKind.bottomBar;
-      case WindowSizeClass.medium:
-      case WindowSizeClass.expanded:
-        return AdaptiveNavKind.rail;
-      case WindowSizeClass.large:
-        return AdaptiveNavKind.sidebar;
+    // 세로보기(Portrait): 스마트폰·폴더블·태블릿 모두 하단 가로 스와이프 탭바 사용
+    if (orientation == Orientation.portrait) {
+      return AdaptiveNavKind.bottomBar;
     }
+    // 가로보기(Landscape): 좌측 사이드바(Large) 또는 좌측 레일
+    if (sizeClass == WindowSizeClass.large) {
+      return AdaptiveNavKind.sidebar;
+    }
+    return AdaptiveNavKind.rail;
   }
 
   CalendarDetailLayout get detailLayout {
@@ -162,8 +162,8 @@ class AdaptiveLayoutSpec {
     if (isCompact) {
       return CalendarDetailLayout.bottomSheet;
     }
-    // Medium 세로 태블릿(iPad mini/11" 세로, Fold 펼침 세로): 상단 달력 + 하단 상세 분할
-    if (isMedium && orientation == Orientation.portrait && height >= 700) {
+    // 세로 태블릿(iPad mini/11"/13", Galaxy Tab, Fold 펼침 세로): 상단 달력 + 하단 상세 분할
+    if (!isCompact && orientation == Orientation.portrait && height >= 700) {
       return CalendarDetailLayout.bottomSplit;
     }
     return CalendarDetailLayout.sidePanel;

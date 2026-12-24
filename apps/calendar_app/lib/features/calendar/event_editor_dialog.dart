@@ -13,6 +13,9 @@ import '../../domain/calendar_engine/smart_suggestion_engine.dart';
 import '../../domain/calendar_engine/spanning_layout.dart';
 import '../../domain/models/calendar_models.dart';
 import '../ai_capture/ai_extractor_service.dart';
+import '../settings/anniversary_report_card.dart';
+import '../share_and_maps/smart_share_sheet.dart';
+import '../tracker/reverse_planner_sheet.dart';
 
 /// Google Calendar 표준 일정 입력 + To-Do(마감일·미리 알림) + AI 텍스트 빠른 파싱 다이얼로그
 Future<void> showEventOrTodoEditor(
@@ -21,10 +24,16 @@ Future<void> showEventOrTodoEditor(
   CalendarEvent? existingEvent,
   TodoItem? existingTodo,
   String? initialCalendarId,
+  String? initialCategoryId,
+  String? initialTitle,
+  String? initialDescription,
+  String? initialAiText,
+  TimeOfDay? initialStartTime,
+  TimeOfDay? initialEndTime,
   bool startAsTodo = false,
   bool startWithAiInput = false,
 }) async {
-  await showAdaptiveModal<void>(
+  final shareTarget = await showAdaptiveModal<({CalendarEvent? event, TodoItem? todo})?>(
     context: context,
     maxWidth: 600,
     builder: (ctx) => _EditorSheet(
@@ -32,10 +41,22 @@ Future<void> showEventOrTodoEditor(
       existingEvent: existingEvent,
       existingTodo: existingTodo,
       initialCalendarId: initialCalendarId,
+      initialCategoryId: initialCategoryId,
+      initialTitle: initialTitle,
+      initialDescription: initialDescription,
+      initialAiText: initialAiText,
+      initialStartTime: initialStartTime,
+      initialEndTime: initialEndTime,
       startAsTodo: startAsTodo,
       startWithAiInput: startWithAiInput,
     ),
   );
+  if (shareTarget == null || !context.mounted) return;
+  if (shareTarget.event != null) {
+    await showSmartShareSheet(context, shareTarget.event!);
+  } else if (shareTarget.todo != null) {
+    await showTodoSmartShareSheet(context, shareTarget.todo!);
+  }
 }
 
 class _EditorSheet extends ConsumerStatefulWidget {
@@ -43,6 +64,12 @@ class _EditorSheet extends ConsumerStatefulWidget {
   final CalendarEvent? existingEvent;
   final TodoItem? existingTodo;
   final String? initialCalendarId;
+  final String? initialCategoryId;
+  final String? initialTitle;
+  final String? initialDescription;
+  final String? initialAiText;
+  final TimeOfDay? initialStartTime;
+  final TimeOfDay? initialEndTime;
   final bool startAsTodo;
   final bool startWithAiInput;
 
@@ -51,6 +78,12 @@ class _EditorSheet extends ConsumerStatefulWidget {
     this.existingEvent,
     this.existingTodo,
     this.initialCalendarId,
+    this.initialCategoryId,
+    this.initialTitle,
+    this.initialDescription,
+    this.initialAiText,
+    this.initialStartTime,
+    this.initialEndTime,
     required this.startAsTodo,
     required this.startWithAiInput,
   });
@@ -78,10 +111,17 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
   late bool _isMustKeep;
   String? _stickerId;
   late int _emphasisColorValue;
+  AnniversaryKind? _anniversaryKind;
+  DateTime? _anniversaryOriginDate;
+  late List<GiftHistoryEntry> _giftHistory;
+  late bool _isCancelled;
   late String _rrule;
   late List<int> _eventReminders;
   late List<String> _todoReminders;
   String? _todoDueTime;
+  late String _todoRepeatRule;
+  late bool _todoAutoRollover;
+  late TextEditingController _todoAmountCtrl;
 
   @override
   void initState() {
@@ -92,34 +132,36 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
     final ev = widget.existingEvent;
     final td = widget.existingTodo;
 
-    _titleCtrl = TextEditingController(text: ev?.title ?? td?.title ?? '');
+    _titleCtrl = TextEditingController(text: ev?.title ?? td?.title ?? widget.initialTitle ?? '');
     _titleCtrl.addListener(_onTitleChanged);
     _locationCtrl = TextEditingController(text: ev?.locationName ?? '');
     _descCtrl = TextEditingController(
-      text: HtmlDescriptionCleaner.clean(ev?.description ?? td?.memo),
+      text: HtmlDescriptionCleaner.clean(ev?.description ?? td?.memo ?? widget.initialDescription),
     );
-    _aiPasteCtrl = TextEditingController();
+    _aiPasteCtrl = TextEditingController(text: widget.initialAiText ?? '');
 
     _isAllDay = ev?.isAllDay ?? false;
     _startDate = ev?.startDateOnly ?? td?.dueDateOnly ?? widget.initialDate;
     _endDate = ev?.endDateOnly ?? widget.initialDate;
     _startTime = ev != null
         ? TimeOfDay(hour: ev.startAt.hour, minute: ev.startAt.minute)
-        : const TimeOfDay(hour: 14, minute: 0);
+        : (widget.initialStartTime ?? const TimeOfDay(hour: 14, minute: 0));
     _endTime = ev != null
         ? TimeOfDay(hour: ev.endAt.hour, minute: ev.endAt.minute)
-        : const TimeOfDay(hour: 15, minute: 30);
+        : (widget.initialEndTime ?? const TimeOfDay(hour: 15, minute: 30));
 
     final visibleCalendars = state.calendars.where((c) => !c.isAutoDeduplicated).toList();
-    final rawCalId = ev?.calendarId ?? td?.calendarId ?? widget.initialCalendarId ?? state.calendars.first.id;
+    final fallbackCalId = state.calendars.isNotEmpty ? state.calendars.first.id : 'cal_google_primary';
+    final rawCalId = ev?.calendarId ?? td?.calendarId ?? widget.initialCalendarId ?? fallbackCalId;
     _calendarId = visibleCalendars.any((c) => c.id == rawCalId)
         ? rawCalId
-        : (visibleCalendars.isNotEmpty ? visibleCalendars.first.id : state.calendars.first.id);
+        : (visibleCalendars.isNotEmpty ? visibleCalendars.first.id : fallbackCalId);
 
-    final rawCatId = ev?.categoryId ?? td?.categoryId ?? state.categories.first.id;
+    final fallbackCatId = state.categories.isNotEmpty ? state.categories.first.id : 'cat_personal';
+    final rawCatId = ev?.categoryId ?? td?.categoryId ?? widget.initialCategoryId ?? fallbackCatId;
     _categoryId = state.categories.any((c) => c.id == rawCatId)
         ? rawCatId
-        : state.categories.first.id;
+        : fallbackCatId;
 
     _isLunar = ev?.isLunar ?? false;
     _showDday = ev?.showDday ?? false;
@@ -128,10 +170,19 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
     _emphasisColorValue = ev?.emphasisColorValue ??
         td?.emphasisColorValue ??
         CalendarStickerCatalog.defaultMustKeepColorValue;
+    _anniversaryKind = ev?.anniversaryKind;
+    _anniversaryOriginDate = ev?.anniversaryOriginDate;
+    _giftHistory = [...(ev?.giftHistory ?? const [])];
+    _isCancelled = ev?.isCancelled ?? false;
     _rrule = (ev?.rrule != null && ev!.rrule!.trim().isNotEmpty) ? ev.rrule! : 'NONE';
     _eventReminders = [...(ev?.reminderMinutes ?? const [30])];
     _todoReminders = [...(td?.reminders ?? ['하루 전 09:00', '당일 09:00'])];
     _todoDueTime = td?.dueTime;
+    _todoRepeatRule = td?.repeatRule ?? 'NONE';
+    _todoAutoRollover = td?.autoRollover ?? true;
+    _todoAmountCtrl = TextEditingController(
+      text: td?.amountWon != null ? '${td!.amountWon}' : '',
+    );
   }
 
   void _onTitleChanged() {
@@ -147,6 +198,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
     _locationCtrl.dispose();
     _descCtrl.dispose();
     _aiPasteCtrl.dispose();
+    _todoAmountCtrl.dispose();
     super.dispose();
   }
 
@@ -189,7 +241,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
 
   DateTime _combine(DateTime d, TimeOfDay t) => DateTime(d.year, d.month, d.day, t.hour, t.minute);
 
-  void _save() {
+  void _save({bool shareAfterSave = false}) {
     final title = _titleCtrl.text.trim();
     if (title.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -200,6 +252,8 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
 
     final notifier = ref.read(appStateProvider.notifier);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
+    CalendarEvent? savedEvent;
+    TodoItem? savedTodo;
 
     if (_isTodo) {
       final todo = TodoItem(
@@ -210,6 +264,9 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
         memo: _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
         dueDate: _startDate,
         dueTime: _todoDueTime,
+        autoRollover: _todoAutoRollover,
+        repeatRule: _todoRepeatRule == 'NONE' ? null : _todoRepeatRule,
+        amountWon: int.tryParse(_todoAmountCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')),
         reminders: _todoReminders,
         isMustKeep: _isMustKeep,
         stickerId: _stickerId,
@@ -218,6 +275,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
         updatedAtMs: nowMs,
       );
       notifier.saveTodo(todo);
+      savedTodo = todo;
     } else {
       final startAt = _isAllDay ? _startDate : _combine(_startDate, _startTime);
       var endAt = _isAllDay ? _endDate : _combine(_endDate, _endTime);
@@ -242,12 +300,19 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
         isMustKeep: _isMustKeep,
         stickerId: _stickerId,
         emphasisColorValue: _isMustKeep ? _emphasisColorValue : null,
+        anniversaryKind: _anniversaryKind,
+        anniversaryOriginDate: _anniversaryKind != null ? _anniversaryOriginDate : null,
+        giftHistory: _anniversaryKind != null ? _giftHistory : const [],
+        isCancelled: _isCancelled,
         updatedAtMs: nowMs,
       );
       notifier.saveEvent(event);
+      savedEvent = event;
     }
 
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(
+      shareAfterSave ? (event: savedEvent, todo: savedTodo) : null,
+    );
   }
 
   @override
@@ -300,7 +365,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                   widget.existingEvent != null || widget.existingTodo != null
                       ? l10n.t('항목 수정', 'Edit Item')
                       : l10n.t('새 일정 / 할 일 등록', 'New Event / To-Do'),
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                 ),
                 if (widget.startWithAiInput)
                   Chip(
@@ -322,9 +387,9 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                 decoration: InputDecoration(
                   hintText: '카톡 · 문자 · 인스타 DM 내용을 붙여넣어 보세요 (예: 토요일 2시 성수동 카페 미팅)',
                   suffixIcon: IconButton(
-                    icon: const Icon(Icons.auto_awesome_rounded, color: AppColors.primary),
+                    icon: const Icon(Icons.content_paste_go_rounded, color: AppColors.primary),
                     onPressed: _runLocalAiExtraction,
-                    tooltip: 'AI 자동 추출 실행',
+                    tooltip: '문장 분석 실행',
                   ),
                 ),
               ),
@@ -333,6 +398,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
 
             // 일정 vs 할 일 토글
             SegmentedButton<bool>(
+              showSelectedIcon: false,
               segments: [
                 ButtonSegment(value: false, label: Text(l10n.t('일정', 'Event')), icon: const Icon(Icons.event_rounded)),
                 ButtonSegment(value: true, label: Text(l10n.t('할 일 (마감일)', 'To-Do')), icon: const Icon(Icons.check_box_rounded)),
@@ -353,7 +419,11 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isProtected ? const Color(0xFFFEF2F2) : AppColors.amberSoft,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? (isProtected
+                              ? const Color(0xFFDC2626).withValues(alpha: 0.18)
+                              : AppColors.amber.withValues(alpha: 0.18))
+                          : (isProtected ? const Color(0xFFFEF2F2) : AppColors.amberSoft),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
                         color: isProtected ? const Color(0xFFDC2626) : AppColors.amber,
@@ -377,7 +447,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                                     : "일정 겹침 경고: 같은 시간에 '${targetConflict.title}' 일정이 있습니다.",
                                 style: TextStyle(
                                   color: isProtected ? const Color(0xFF991B1B) : AppColors.amberDark,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                   fontSize: 13,
                                 ),
                               ),
@@ -457,7 +527,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                             ? '종일'
                             : '${s.startHour.toString().padLeft(2, '0')}:${s.startMinute.toString().padLeft(2, '0')}';
                         return ActionChip(
-                          avatar: const Icon(Icons.auto_awesome_rounded, size: 15, color: AppColors.primary),
+                          avatar: const Icon(Icons.history_rounded, size: 15, color: AppColors.primary),
                           label: Text(
                             '${s.title} ($timeLabel${s.locationName != null ? " · ${s.locationName}" : ""})',
                             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
@@ -526,7 +596,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                           firstDate: DateTime(2020),
                           lastDate: DateTime(2035),
                         );
-                        if (picked != null) {
+                        if (picked != null && mounted) {
                           setState(() {
                             _startDate = picked;
                             if (_endDate.isBefore(_startDate)) _endDate = _startDate;
@@ -550,7 +620,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                           firstDate: _startDate,
                           lastDate: DateTime(2035),
                         );
-                        if (picked != null) setState(() => _endDate = picked);
+                        if (picked != null && mounted) setState(() => _endDate = picked);
                       },
                       icon: const Icon(Icons.calendar_today_rounded, size: 16),
                       label: Text('종료 ${DateFormat('MM.dd').format(_endDate)}'),
@@ -560,13 +630,75 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
               ),
               if (!_isAllDay) ...[
                 const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(l10n.t('오늘 19:00', 'Today 19:00'), style: const TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final now = DateTime.now();
+                        final d = DateTime(now.year, now.month, now.day);
+                        setState(() {
+                          _startDate = d;
+                          _endDate = d;
+                          _startTime = const TimeOfDay(hour: 19, minute: 0);
+                          _endTime = const TimeOfDay(hour: 20, minute: 0);
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(l10n.t('내일 10:00', 'Tom 10:00'), style: const TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final now = DateTime.now();
+                        final d = DateTime(now.year, now.month, now.day + 1);
+                        setState(() {
+                          _startDate = d;
+                          _endDate = d;
+                          _startTime = const TimeOfDay(hour: 10, minute: 0);
+                          _endTime = const TimeOfDay(hour: 11, minute: 0);
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(l10n.t('주말 14:00', 'Wknd 14:00'), style: const TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final now = DateTime.now();
+                        final daysUntilSat = (DateTime.saturday - now.weekday + 7) % 7;
+                        final d = DateTime(now.year, now.month, now.day + (daysUntilSat == 0 ? 7 : daysUntilSat));
+                        setState(() {
+                          _startDate = d;
+                          _endDate = d;
+                          _startTime = const TimeOfDay(hour: 14, minute: 0);
+                          _endTime = const TimeOfDay(hour: 16, minute: 0);
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      visualDensity: VisualDensity.compact,
+                      label: const Text('+1시간', style: TextStyle(fontSize: 11.5)),
+                      onPressed: () {
+                        final startMin = _startTime.hour * 60 + _startTime.minute;
+                        final endMin = (_endTime.hour * 60 + _endTime.minute);
+                        final nextEnd = ((endMin <= startMin ? startMin + 60 : endMin) + 60).clamp(0, 1439);
+                        setState(() {
+                          _endTime = TimeOfDay(hour: nextEnd ~/ 60, minute: nextEnd % 60);
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 Row(
                   children: [
                     Expanded(
                       child: OutlinedButton(
                         onPressed: () async {
                           final t = await showTimePicker(context: context, initialTime: _startTime);
-                          if (t != null) setState(() => _startTime = t);
+                          if (t != null && mounted) setState(() => _startTime = t);
                         },
                         child: Text('시작 ${_startTime.format(context)}'),
                       ),
@@ -576,7 +708,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                       child: OutlinedButton(
                         onPressed: () async {
                           final t = await showTimePicker(context: context, initialTime: _endTime);
-                          if (t != null) setState(() => _endTime = t);
+                          if (t != null && mounted) setState(() => _endTime = t);
                         },
                         child: Text('종료 ${_endTime.format(context)}'),
                       ),
@@ -629,7 +761,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                           firstDate: DateTime(2020),
                           lastDate: DateTime(2035),
                         );
-                        if (picked != null) setState(() => _startDate = picked);
+                        if (picked != null && mounted) setState(() => _startDate = picked);
                       },
                       icon: const Icon(Icons.event_available_rounded, size: 16),
                       label: Text('마감일 ${DateFormat('yyyy.MM.dd').format(_startDate)}'),
@@ -643,7 +775,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                           context: context,
                           initialTime: const TimeOfDay(hour: 17, minute: 0),
                         );
-                        if (t != null) {
+                        if (t != null && mounted) {
                           setState(() => _todoDueTime =
                               '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}');
                         }
@@ -681,6 +813,53 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                   );
                 }).toList(),
               ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                borderRadius: AppRadius.dropdownBorder,
+                key: ValueKey('ed_todo_rep_$_todoRepeatRule'),
+                initialValue: _todoRepeatRule,
+                decoration: InputDecoration(
+                  labelText: l10n.t('반복 할 일 주기 (완료 시 다음 주기 자동 생성)', 'Recurring To-Do'),
+                  prefixIcon: const Icon(Icons.repeat_rounded),
+                ),
+                items: [
+                  DropdownMenuItem(value: 'NONE', child: Text(l10n.t('반복 안 함 (1회성)', 'No Repeat'))),
+                  DropdownMenuItem(value: 'DAILY', child: Text(l10n.t('매일 반복', 'Daily'))),
+                  DropdownMenuItem(value: 'WEEKLY', child: Text(l10n.t('매주 반복', 'Weekly'))),
+                  DropdownMenuItem(value: 'MONTHLY', child: Text(l10n.t('매월 반복', 'Monthly'))),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _todoRepeatRule = v);
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _todoAmountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: l10n.t('예정 금액 (원 · 고정비/구독 리마인더 선택 입력)', 'Planned Amount (KRW, Optional)'),
+                  prefixIcon: const Icon(Icons.payments_outlined),
+                  hintText: '예: 650000',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: controlFillColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: controlBorderColor, width: 1.2),
+                ),
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  dense: true,
+                  title: Text(
+                    l10n.t('미완료 시 다음 날로 자동 이월', 'Auto-rollover overdue to today'),
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  value: _todoAutoRollover,
+                  onChanged: (v) => setState(() => _todoAutoRollover = v),
+                ),
+              ),
             ],
 
             const SizedBox(height: 12),
@@ -689,6 +868,8 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    borderRadius: AppRadius.dropdownBorder,
+                    key: ValueKey('ed_cal_$_calendarId'),
                     isExpanded: true,
                     initialValue: _calendarId,
                     decoration: const InputDecoration(labelText: '소속 캘린더'),
@@ -704,6 +885,8 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    borderRadius: AppRadius.dropdownBorder,
+                    key: ValueKey('ed_cat_$_categoryId'),
                     isExpanded: true,
                     initialValue: _categoryId,
                     decoration: const InputDecoration(labelText: '카테고리'),
@@ -731,6 +914,8 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                     'FREQ=YEARLY',
                   };
                   return DropdownButtonFormField<String>(
+                    borderRadius: AppRadius.dropdownBorder,
+                    key: ValueKey('ed_rrule_$_rrule'),
                     isExpanded: true,
                     initialValue: _rrule,
                     decoration: InputDecoration(
@@ -783,8 +968,199 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                     ),
                     onSelected: (v) => setState(() => _showDday = v),
                   ),
+                  FilterChip(
+                    label: Text(l10n.t('기념일·경조사', 'Anniversary')),
+                    selected: _anniversaryKind != null,
+                    side: BorderSide(
+                      color: _anniversaryKind != null ? primaryColor : controlBorderColor,
+                      width: 1.2,
+                    ),
+                    onSelected: (v) => setState(() {
+                      if (v) {
+                        _anniversaryKind = AnniversaryKind.birthday;
+                        _showDday = true;
+                      } else {
+                        _anniversaryKind = null;
+                      }
+                    }),
+                  ),
+                  FilterChip(
+                    label: Text(l10n.t('일정 취소됨', 'Cancelled')),
+                    selected: _isCancelled,
+                    side: BorderSide(
+                      color: _isCancelled ? AppColors.coral : controlBorderColor,
+                      width: 1.2,
+                    ),
+                    onSelected: (v) => setState(() => _isCancelled = v),
+                  ),
+                  if (_showDday)
+                    ActionChip(
+                      avatar: const Icon(Icons.auto_graph_rounded, size: 16),
+                      label: const Text('D-Day 역산 플래너 만들기'),
+                      onPressed: () async {
+                        final createdId = await showReversePlannerSheet(
+                          context,
+                          ref,
+                          initialTitle: _titleCtrl.text.trim().isEmpty
+                              ? null
+                              : '${_titleCtrl.text.trim()} 준비',
+                          initialTargetDate: _startDate,
+                        );
+                        if (createdId != null && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('D-Day 역산 플랜이 프로젝트 트래커에 생성되었습니다.'),
+                            ),
+                          );
+                        }
+                      },
+                    ),
                 ],
               ),
+              if (_anniversaryKind != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: 0.4),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: controlBorderColor, width: 1.2),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final kind in AnniversaryKind.values)
+                            ChoiceChip(
+                              label: Text('${kind.emoji} ${l10n.t(kind.labelKo, kind.labelEn)}'),
+                              selected: _anniversaryKind == kind,
+                              onSelected: (_) => setState(() => _anniversaryKind = kind),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ActionChip(
+                            avatar: const Icon(Icons.cake_outlined, size: 15),
+                            label: Text(
+                              _anniversaryOriginDate != null
+                                  ? l10n.t(
+                                      '시작일 ${_anniversaryOriginDate!.year}.${_anniversaryOriginDate!.month.toString().padLeft(2, '0')}.${_anniversaryOriginDate!.day.toString().padLeft(2, '0')}',
+                                      'Since ${_anniversaryOriginDate!.year}-${_anniversaryOriginDate!.month.toString().padLeft(2, '0')}-${_anniversaryOriginDate!.day.toString().padLeft(2, '0')}',
+                                    )
+                                  : l10n.t('시작 시기 설정 (N주년 계산)', 'Set Origin Date'),
+                            ),
+                            onPressed: () async {
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: _anniversaryOriginDate ?? _startDate,
+                                firstDate: DateTime(1920),
+                                lastDate: DateTime(2100),
+                              );
+                              if (picked != null && mounted) {
+                                setState(() => _anniversaryOriginDate = DateTime(picked.year, picked.month, picked.day));
+                              }
+                            },
+                          ),
+                          ActionChip(
+                            avatar: const Icon(Icons.card_giftcard_rounded, size: 15),
+                            label: Text(l10n.t('선물·식사 기록 추가', 'Add Gift/Meal Record')),
+                            onPressed: () => showAddGiftHistoryDialog(
+                              context,
+                              eventTitle: _titleCtrl.text.trim().isEmpty
+                                  ? l10n.t('새 기념일', 'New Anniversary')
+                                  : _titleCtrl.text.trim(),
+                              initialYear: _startDate.year,
+                              onSave: ({
+                                required year,
+                                required direction,
+                                amountWon,
+                                required itemNote,
+                                placeMealNote,
+                                memo,
+                              }) {
+                                setState(() {
+                                  _giftHistory = [
+                                    GiftHistoryEntry(
+                                      id: 'gift_${const Uuid().v4()}',
+                                      year: year,
+                                      direction: direction,
+                                      amountWon: amountWon,
+                                      itemNote: itemNote,
+                                      placeMealNote: (placeMealNote != null && placeMealNote.isNotEmpty)
+                                          ? placeMealNote
+                                          : null,
+                                      memo: (memo != null && memo.isNotEmpty) ? memo : null,
+                                      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+                                    ),
+                                    ..._giftHistory,
+                                  ]..sort((a, b) => b.year.compareTo(a.year));
+                                });
+                              },
+                            ),
+                          ),
+                          ActionChip(
+                            avatar: Icon(
+                              _eventReminders.contains(10080)
+                                  ? Icons.notifications_active_rounded
+                                  : Icons.notifications_none_rounded,
+                              size: 15,
+                            ),
+                            label: Text(
+                              _eventReminders.contains(10080)
+                                  ? l10n.t('D-7 준비 알림 ON', 'D-7 Alert ON')
+                                  : l10n.t('D-7 준비 알림 추가', 'Add D-7 Alert'),
+                            ),
+                            onPressed: () => setState(() {
+                              if (_eventReminders.contains(10080)) {
+                                _eventReminders.remove(10080);
+                              } else {
+                                _eventReminders.add(10080);
+                              }
+                            }),
+                          ),
+                        ],
+                      ),
+                      if (_giftHistory.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        ..._giftHistory.map(
+                          (g) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '• ${g.formatOneLineKo()}',
+                                    style: AppTypography.caption,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.coral),
+                                  onPressed: () => setState(
+                                    () => _giftHistory.removeWhere((x) => x.id == g.id),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ],
 
             const SizedBox(height: 12),
@@ -814,7 +1190,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                     title: Text(
                       _isTodo ? '반드시 지켜야 할 필수 할 일' : '반드시 지켜야 할 필수 일정',
                       style: TextStyle(
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         fontSize: 14,
                         color: _isMustKeep ? Color(_emphasisColorValue) : null,
                       ),
@@ -936,7 +1312,7 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                                 st.label,
                                 style: TextStyle(
                                   fontSize: 10,
-                                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                                  fontWeight: sel ? FontWeight.w600 : FontWeight.w600,
                                   color: sel ? st.fgColor : null,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -963,16 +1339,42 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
               ),
             ),
             const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: FilledButton(
-                onPressed: _save,
-                child: Text(
-                  _isTodo ? l10n.t('할 일 저장하기', 'Save To-Do') : l10n.t('달력에 저장하기', 'Save to Calendar'),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _save(shareAfterSave: true),
+                      icon: const Icon(Icons.share_rounded, size: 17),
+                      label: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          l10n.t('저장 후 공유', 'Save & Share'),
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(
+                    height: 50,
+                    child: FilledButton(
+                      onPressed: _save,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          _isTodo ? l10n.t('할 일 저장하기', 'Save To-Do') : l10n.t('달력에 저장하기', 'Save to Calendar'),
+                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

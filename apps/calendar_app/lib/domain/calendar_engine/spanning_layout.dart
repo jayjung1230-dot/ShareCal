@@ -103,7 +103,7 @@ class CalendarLayoutEngine {
   }) {
     if (isAllDay) return const [];
     return existingEvents.where((ev) {
-      if (ev.isDeleted || ev.isAllDay || ev.id == excludeEventId) return false;
+      if (ev.isDeleted || ev.isCancelled || ev.isAllDay || ev.id == excludeEventId) return false;
       return startAt.isBefore(ev.endAt) && endAt.isAfter(ev.startAt);
     }).toList();
   }

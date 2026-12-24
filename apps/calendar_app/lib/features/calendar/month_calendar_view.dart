@@ -12,10 +12,19 @@ import '../../domain/calendar_engine/reminder_scheduler.dart';
 import '../../domain/calendar_engine/smart_suggestion_engine.dart';
 import '../../domain/calendar_engine/spanning_layout.dart';
 import '../../domain/models/calendar_models.dart';
+import '../../domain/models/project_tracker_models.dart';
+import '../../domain/models/shopping_models.dart';
+import '../../domain/models/timetable_models.dart';
+import '../settings/anniversary_report_card.dart';
 import '../share_and_maps/map_selector_dialog.dart';
 import '../share_and_maps/smart_share_sheet.dart';
+import '../share_and_maps/weekly_summary_card_dialog.dart';
 import 'calendar_context_menu.dart';
+import 'calendar_timeline_views.dart';
+import 'calendar_weather_widgets.dart';
 import 'event_editor_dialog.dart';
+import 'visit_counter_strip.dart';
+import 'year_overview_view.dart';
 
 class MonthCalendarView extends ConsumerStatefulWidget {
   final bool showInlineDetailPanel;
@@ -32,6 +41,9 @@ class MonthCalendarView extends ConsumerStatefulWidget {
 
 class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
   DateTime? _hoveredDragDate;
+  bool _showVisitBarInsteadOfStamps = true;
+  bool _showFilterBar = false;
+  bool _showQuickBar = false;
 
   void _checkMustKeepDropConflict(BuildContext context, String movedEventId) {
     final state = ref.read(appStateProvider);
@@ -49,7 +61,6 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Row(
           children: [
             Icon(Icons.gpp_maybe_rounded, color: Color(0xFFDC2626)),
@@ -57,7 +68,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
             Expanded(
               child: Text(
                 '필수 일정 보호 경고',
-                style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF991B1B)),
+                style: TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF991B1B)),
               ),
             ),
           ],
@@ -72,7 +83,10 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
             child: const Text('그대로 유지'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
             onPressed: () {
               ref.read(appStateProvider.notifier).undoLatest();
               Navigator.of(ctx).pop();
@@ -109,285 +123,578 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
       AppColors.violet.toARGB32(),
     ];
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('새 카테고리 추가', style: TextStyle(fontWeight: FontWeight.w800)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '카테고리 이름', hintText: '예: 학업, 취미, 프로젝트'),
-              ),
-              const SizedBox(height: 14),
-              const Text('대표 색상', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                children: palette.map((c) {
-                  final sel = pickedColor == c;
-                  return GestureDetector(
-                    onTap: () => setModalState(() => pickedColor = c),
-                    child: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Color(c),
-                      child: sel ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
-                    ),
-                  );
-                }).toList(),
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            title: const Text('새 카테고리 추가', style: TextStyle(fontWeight: FontWeight.w700)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: '카테고리 이름', hintText: '예: 학업, 취미, 프로젝트'),
+                ),
+                const SizedBox(height: 14),
+                const Text('대표 색상', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  children: palette.map((c) {
+                    final sel = pickedColor == c;
+                    return GestureDetector(
+                      onTap: () => setModalState(() => pickedColor = c),
+                      child: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: Color(c),
+                        child: sel ? const Icon(Icons.check, color: Colors.white, size: 18) : null,
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('취소')),
+              FilledButton(
+                onPressed: () {
+                  ref.read(appStateProvider.notifier).addCategory(nameCtrl.text, pickedColor);
+                  Navigator.of(ctx).pop();
+                },
+                child: const Text('추가'),
               ),
             ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('취소')),
-            FilledButton(
-              onPressed: () {
-                ref.read(appStateProvider.notifier).addCategory(nameCtrl.text, pickedColor);
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('추가'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
   }
 
   Future<void> _showAddTemplateDialog(BuildContext context, WidgetRef ref) async {
     final state = ref.read(appStateProvider);
     final nameCtrl = TextEditingController();
     bool isTodo = false;
-    String categoryId = state.categories.first.id;
+    String categoryId = state.categories.isNotEmpty
+        ? state.categories.first.id
+        : 'cat_personal';
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('새 일정 도장(템플릿) 추가', style: TextStyle(fontWeight: FontWeight.w800)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '도장 이름', hintText: '예: 오후반 근무, 필라테스, 공과금 납부'),
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('마감일 할 일(To-Do) 도장으로 생성'),
-                value: isTodo,
-                onChanged: (v) => setModalState(() => isTodo = v),
-              ),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: categoryId,
-                decoration: const InputDecoration(labelText: '카테고리'),
-                items: state.categories
-                    .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setModalState(() => categoryId = v);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModalState) => AlertDialog(
+            title: const Text('새 일정 도장(템플릿) 추가', style: TextStyle(fontWeight: FontWeight.w700)),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: '도장 이름', hintText: '예: 오후반 근무, 필라테스, 공과금 납부'),
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('마감일 할 일(To-Do) 도장으로 생성'),
+                  value: isTodo,
+                  onChanged: (v) => setModalState(() => isTodo = v),
+                ),
+                DropdownButtonFormField<String>(
+                  borderRadius: AppRadius.dropdownBorder,
+                  isExpanded: true,
+                  initialValue: categoryId,
+                  decoration: const InputDecoration(labelText: '카테고리'),
+                  items: state.categories
+                      .map((c) => DropdownMenuItem(value: c.id, child: Text(c.name)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setModalState(() => categoryId = v);
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('취소')),
+              FilledButton(
+                onPressed: () {
+                  ref.read(appStateProvider.notifier).addTemplate(
+                        name: nameCtrl.text,
+                        isTodo: isTodo,
+                        categoryId: categoryId,
+                      );
+                  Navigator.of(ctx).pop();
                 },
+                child: const Text('추가'),
               ),
             ],
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('취소')),
-            FilledButton(
-              onPressed: () {
-                ref.read(appStateProvider.notifier).addTemplate(
-                      name: nameCtrl.text,
-                      isTodo: isTodo,
-                      categoryId: categoryId,
-                    );
-                Navigator.of(ctx).pop();
-              },
-              child: const Text('추가'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+    } finally {
+      nameCtrl.dispose();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(appStateProvider);
     final notifier = ref.read(appStateProvider.notifier);
+    final useTimeline = ref.watch(calendarTimelineModeProvider);
     final l10n = AppL10n.of(context);
     final weeks = _buildCalendarWeeks(state.focusedMonth);
     final catMap = {for (final c in state.categories) c.id: c};
 
-    final calendarBody = Column(
-      children: [
-        // 월 이동 헤더 + 월간/주간/일간 뷰 전환 (한국어·영어 모든 화면 폭에서 오버플로우 방지)
+    final List<Widget> topHeaderWidgets = [
+        // 반응형 고정 앵커 헤더:
+        // - 넓은 화면(>=880px): 1행 고정 (좌: < 오늘 > 날짜 / 우: [시간축] 주간카드 [일간|주간|월간|연간] 필터 도장)
+        // - 좁은 화면(<880px): 2행 고정 (1행: < 오늘 > 날짜 · 필터 도장 / 2행: [일간|주간|월간|연간] · [시간축] 주간카드)
+        // - 동일 해상도에서 날짜 이동·뷰 전환·필터/도장 토글 시 어떤 버튼도 좌표가 밀리지 않음
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-          child: SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                      onPressed: () => notifier.changeMonth(-1),
-                      icon: const Icon(Icons.chevron_left_rounded),
-                    ),
-                    Text(
-                      l10n.formatYearMonth(state.focusedMonth),
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                      onPressed: () => notifier.changeMonth(1),
-                      icon: const Icon(Icons.chevron_right_rounded),
-                    ),
-                    const SizedBox(width: 4),
-                    OutlinedButton(
-                      onPressed: () => notifier.selectDate(DateTime.now()),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        minimumSize: Size.zero,
-                      ),
-                      child: Text(l10n.t('오늘', 'Today'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                    ),
-                  ],
+          child: LayoutBuilder(
+            builder: (ctx, constraints) {
+              final isWideHeader = constraints.maxWidth >= 880;
+              final sel = state.selectedDate;
+              final String headerText;
+              switch (state.viewMode) {
+                case CalendarViewMode.day:
+                  headerText = l10n.t(
+                    DateFormat('yyyy.M.d (E)', 'ko_KR').format(sel),
+                    DateFormat('MMM d, yyyy (E)', 'en_US').format(sel),
+                  );
+                  break;
+                case CalendarViewMode.week:
+                  final sun = DateTime(sel.year, sel.month, sel.day - (sel.weekday % 7));
+                  final sat = DateTime(sun.year, sun.month, sun.day + 6);
+                  headerText = '${sun.year}.${sun.month}/${sun.day} ~ ${sat.month}/${sat.day}';
+                  break;
+                case CalendarViewMode.month:
+                  headerText = l10n.formatYearMonth(state.focusedMonth);
+                  break;
+                case CalendarViewMode.year:
+                  headerText = l10n.t(
+                    '${state.focusedMonth.year}년',
+                    '${state.focusedMonth.year}',
+                  );
+                  break;
+              }
+
+              final prevBtn = IconButton(
+                style: AppButtonStyles.toolbarIcon,
+                onPressed: () {
+                  switch (state.viewMode) {
+                    case CalendarViewMode.day:
+                      notifier.selectDate(state.selectedDate.subtract(const Duration(days: 1)));
+                      break;
+                    case CalendarViewMode.week:
+                      notifier.selectDate(state.selectedDate.subtract(const Duration(days: 7)));
+                      break;
+                    case CalendarViewMode.month:
+                      notifier.changeMonth(-1);
+                      break;
+                    case CalendarViewMode.year:
+                      notifier.changeMonth(-12);
+                      break;
+                  }
+                },
+                icon: const Icon(Icons.chevron_left_rounded, size: 20),
+              );
+
+              final todayBtn = OutlinedButton(
+                onPressed: () => notifier.selectDate(DateTime.now()),
+                style: AppButtonStyles.toolbarOutlined,
+                child: Text(l10n.t('오늘', 'Today')),
+              );
+
+              final nextBtn = IconButton(
+                style: AppButtonStyles.toolbarIcon,
+                onPressed: () {
+                  switch (state.viewMode) {
+                    case CalendarViewMode.day:
+                      notifier.selectDate(state.selectedDate.add(const Duration(days: 1)));
+                      break;
+                    case CalendarViewMode.week:
+                      notifier.selectDate(state.selectedDate.add(const Duration(days: 7)));
+                      break;
+                    case CalendarViewMode.month:
+                      notifier.changeMonth(1);
+                      break;
+                    case CalendarViewMode.year:
+                      notifier.changeMonth(12);
+                      break;
+                  }
+                },
+                icon: const Icon(Icons.chevron_right_rounded, size: 20),
+              );
+
+              final titleWidget = Expanded(
+                child: Text(
+                  headerText,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                // 월간 / 주간 / 일간 전환 버튼
-                SegmentedButton<CalendarViewMode>(
-                  showSelectedIcon: false,
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              );
+
+              final viewModeSegment = SegmentedButton<CalendarViewMode>(
+                showSelectedIcon: false,
+                style: AppButtonStyles.toolbarSegmented,
+                segments: [
+                  ButtonSegment(value: CalendarViewMode.day, label: Text(l10n.t('일간', 'Day'))),
+                  ButtonSegment(value: CalendarViewMode.week, label: Text(l10n.t('주간', 'Week'))),
+                  ButtonSegment(value: CalendarViewMode.month, label: Text(l10n.t('월간', 'Month'))),
+                  ButtonSegment(value: CalendarViewMode.year, label: Text(l10n.t('연간', 'Year'))),
+                ],
+                selected: {state.viewMode},
+                onSelectionChanged: (s) => notifier.setViewMode(s.first),
+              );
+
+              final timelineBtn = OutlinedButton.icon(
+                style: AppButtonStyles.toolbarOutlined,
+                onPressed: () => ref
+                    .read(calendarTimelineModeProvider.notifier)
+                    .state = !useTimeline,
+                icon: Icon(
+                  useTimeline
+                      ? Icons.view_list_rounded
+                      : Icons.schedule_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  useTimeline
+                      ? l10n.t('목록 보기', 'List')
+                      : l10n.t('시간축 보기', 'Timeline'),
+                ),
+              );
+
+              final weeklyCardBtn = FilledButton.icon(
+                style: AppButtonStyles.toolbarFilled,
+                onPressed: () => showWeeklySummaryCardDialog(
+                  context,
+                  ref,
+                  referenceDate: state.selectedDate,
+                ),
+                icon: const Icon(Icons.share_rounded, size: 15),
+                label: Text(l10n.t('주간 공유', 'Share')),
+              );
+
+              final filterActive = _showFilterBar ||
+                  state.activeCategoryFilterId != null ||
+                  state.showOnlyMustKeep;
+              final filterBtn = IconButton.outlined(
+                style: AppButtonStyles.toolbarIcon.copyWith(
+                  backgroundColor: filterActive
+                      ? WidgetStatePropertyAll(AppColors.primarySoft)
+                      : null,
+                ),
+                tooltip: l10n.t('카테고리 필터', 'Category Filter'),
+                onPressed: () => setState(() => _showFilterBar = !_showFilterBar),
+                icon: Icon(
+                  Icons.tune_rounded,
+                  size: 17,
+                  color: filterActive ? AppColors.primary : null,
+                ),
+              );
+
+              final quickBarBtn = IconButton.outlined(
+                style: AppButtonStyles.toolbarIcon.copyWith(
+                  backgroundColor: _showQuickBar
+                      ? WidgetStatePropertyAll(AppColors.primarySoft)
+                      : null,
+                ),
+                tooltip: l10n.t('일정 도장 · 방문 바', 'Stamps & Visits'),
+                onPressed: () => setState(() => _showQuickBar = !_showQuickBar),
+                icon: Icon(
+                  Icons.approval_outlined,
+                  size: 17,
+                  color: _showQuickBar ? AppColors.primary : null,
+                ),
+              );
+
+              final showTimelineBtn = state.viewMode == CalendarViewMode.day ||
+                  state.viewMode == CalendarViewMode.week;
+
+              if (isWideHeader) {
+                return SizedBox(
+                  height: 36,
+                  child: Row(
+                    children: [
+                      prevBtn,
+                      const SizedBox(width: 4),
+                      todayBtn,
+                      const SizedBox(width: 4),
+                      nextBtn,
+                      const SizedBox(width: 10),
+                      titleWidget,
+                      const SizedBox(width: 8),
+                      if (showTimelineBtn) ...[
+                        timelineBtn,
+                        const SizedBox(width: 6),
+                      ],
+                      viewModeSegment,
+                      const SizedBox(width: 6),
+                      filterBtn,
+                      const SizedBox(width: 6),
+                      quickBarBtn,
+                      const SizedBox(width: 6),
+                      weeklyCardBtn,
+                    ],
                   ),
-                  segments: [
-                    ButtonSegment(value: CalendarViewMode.month, label: Text(l10n.t('월간', 'Month'), style: const TextStyle(fontSize: 11))),
-                    ButtonSegment(value: CalendarViewMode.week, label: Text(l10n.t('주간', 'Week'), style: const TextStyle(fontSize: 11))),
-                    ButtonSegment(value: CalendarViewMode.day, label: Text(l10n.t('일간', 'Day'), style: const TextStyle(fontSize: 11))),
-                  ],
-                  selected: {state.viewMode},
-                  onSelectionChanged: (s) => notifier.setViewMode(s.first),
+                );
+              }
+
+              return Column(
+                children: [
+                  SizedBox(
+                    height: 36,
+                    child: Row(
+                      children: [
+                        prevBtn,
+                        const SizedBox(width: 4),
+                        todayBtn,
+                        const SizedBox(width: 4),
+                        nextBtn,
+                        const SizedBox(width: 8),
+                        titleWidget,
+                        const SizedBox(width: 6),
+                        filterBtn,
+                        const SizedBox(width: 6),
+                        quickBarBtn,
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 36,
+                    child: Row(
+                      children: [
+                        viewModeSegment,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (showTimelineBtn) ...[
+                                    timelineBtn,
+                                    const SizedBox(width: 6),
+                                  ],
+                                  weeklyCardBtn,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+
+        // 카테고리 필터 칩 (평소엔 접어두어 달력을 시원하게 유지, 필터 버튼 탭 시 부드럽게 펼침)
+        // showCheckmark: false + 좌측 12px 통일로 선택/해제 시 칩 위치가 흔들리지 않음
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: (_showFilterBar ||
+                  state.activeCategoryFilterId != null ||
+                  state.showOnlyMustKeep)
+              ? SizedBox(
+                  height: 42,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Center(
+                          child: FilterChip(
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            avatar: Icon(
+                              Icons.star_rounded,
+                              size: 15,
+                              color: state.showOnlyMustKeep ? Colors.white : AppColors.coral,
+                            ),
+                            label: Text(
+                              l10n.t('필수만 보기', 'Must-Keep'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: state.showOnlyMustKeep ? Colors.white : AppColors.coral,
+                              ),
+                            ),
+                            selected: state.showOnlyMustKeep,
+                            selectedColor: AppColors.coral,
+                            side: const BorderSide(color: AppColors.coral),
+                            onSelected: (_) => notifier.toggleShowOnlyMustKeep(),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Center(
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            label: Text(
+                              l10n.t('전체', 'All'),
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            selected: state.activeCategoryFilterId == null && !state.showOnlyMustKeep,
+                            onSelected: (_) {
+                              notifier.setCategoryFilter(null);
+                              if (state.showOnlyMustKeep) notifier.toggleShowOnlyMustKeep();
+                            },
+                          ),
+                        ),
+                      ),
+                      ...state.categories.map((cat) {
+                        final selected = state.activeCategoryFilterId == cat.id;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Center(
+                            child: ChoiceChip(
+                              showCheckmark: false,
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              avatar: CircleAvatar(backgroundColor: cat.color, radius: 5),
+                              label: Text(
+                                l10n.categoryName(cat.name),
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              selected: selected,
+                              onSelected: (_) => notifier.setCategoryFilter(selected ? null : cat.id),
+                            ),
+                          ),
+                        );
+                      }),
+                      Center(
+                        child: ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          avatar: const Icon(Icons.add_rounded, size: 15),
+                          label: Text(l10n.t('카테고리', 'Category'), style: const TextStyle(fontSize: 12)),
+                          onPressed: () => _showAddCategoryDialog(context, ref),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+
+        // 원터치 1줄 퀵 바 (도장/방문 아이콘 탭 시 부드럽게 펼침 · 좌측 12px / 높이 42px 통일)
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !_showQuickBar
+              ? const SizedBox.shrink()
+              : (state.enableVisitCounter && _showVisitBarInsteadOfStamps)
+                  ? VisitCounterStrip(
+            targetDate: state.selectedDate,
+            leadingSwitcher: ActionChip(
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+              side: BorderSide(color: AppColors.primary.withValues(alpha: 0.45)),
+              tooltip: l10n.t('일정 도장 바로 전환', 'Switch to Stamps bar'),
+              label: Text(
+                l10n.t('방문 ⇄', 'Visits ⇄'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.primary,
+                ),
+              ),
+              onPressed: () => setState(() => _showVisitBarInsteadOfStamps = false),
+            ),
+          )
+              : SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                if (state.enableVisitCounter)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Center(
+                      child: ActionChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        backgroundColor: AppColors.amberDark.withValues(alpha: 0.12),
+                        side: BorderSide(color: AppColors.amberDark.withValues(alpha: 0.45)),
+                        tooltip: l10n.t('방문 카운터 바로 전환', 'Switch to Visit Counter bar'),
+                        label: Text(
+                          l10n.t('도장 ⇄', 'Stamps ⇄'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.amberDark,
+                          ),
+                        ),
+                        onPressed: () => setState(() => _showVisitBarInsteadOfStamps = true),
+                      ),
+                    ),
+                  )
+                else ...[
+                  Center(
+                    child: Text(
+                      l10n.t('일정 도장:', 'Stamps:'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                ...state.templates.map((tpl) {
+                  final cat = catMap[tpl.categoryId];
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Center(
+                      child: InputChip(
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        avatar: Icon(
+                          tpl.isTodo ? Icons.check_box_outlined : Icons.approval_rounded,
+                          size: 15,
+                          color: cat?.color ?? AppColors.primary,
+                        ),
+                        label: Text(tpl.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        onPressed: () => notifier.applyTemplateToSelectedDate(tpl),
+                        onDeleted: state.templates.length > 1
+                            ? () => notifier.deleteTemplate(tpl.id)
+                            : null,
+                      ),
+                    ),
+                  );
+                }),
+                Center(
+                  child: ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    avatar: const Icon(Icons.add_rounded, size: 15),
+                    label: Text(l10n.t('도장 추가', 'Add Stamp'), style: const TextStyle(fontSize: 12)),
+                    onPressed: () => _showAddTemplateDialog(context, ref),
+                  ),
                 ),
               ],
             ),
-          ),
-        ),
-
-        // 카테고리 필터 칩 + 새 카테고리 추가 버튼
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  avatar: Icon(
-                    Icons.star_rounded,
-                    size: 16,
-                    color: state.showOnlyMustKeep ? Colors.white : const Color(0xFFDC2626),
-                  ),
-                  label: Text(
-                    l10n.t('필수만 보기', 'Must-Keep'),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: state.showOnlyMustKeep ? Colors.white : const Color(0xFFDC2626),
-                    ),
-                  ),
-                  selected: state.showOnlyMustKeep,
-                  selectedColor: const Color(0xFFDC2626),
-                  checkmarkColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFFDC2626)),
-                  onSelected: (_) => notifier.toggleShowOnlyMustKeep(),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(l10n.t('전체', 'All')),
-                  selected: state.activeCategoryFilterId == null && !state.showOnlyMustKeep,
-                  onSelected: (_) {
-                    notifier.setCategoryFilter(null);
-                    if (state.showOnlyMustKeep) notifier.toggleShowOnlyMustKeep();
-                  },
-                ),
-              ),
-              ...state.categories.map((cat) {
-                final selected = state.activeCategoryFilterId == cat.id;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    avatar: CircleAvatar(backgroundColor: cat.color, radius: 5),
-                    label: Text(l10n.categoryName(cat.name)),
-                    selected: selected,
-                    onSelected: (_) => notifier.setCategoryFilter(selected ? null : cat.id),
-                  ),
-                );
-              }),
-              ActionChip(
-                avatar: const Icon(Icons.add_rounded, size: 15),
-                label: Text(l10n.t('카테고리', 'Category'), style: const TextStyle(fontSize: 12)),
-                onPressed: () => _showAddCategoryDialog(context, ref),
-              ),
-            ],
-          ),
-        ),
-
-        // 원터치 일정 도장(Templates) 바 + 새 도장 추가 버튼
-        SizedBox(
-          height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
-            children: [
-              Center(
-                child: Text(
-                  l10n.t('일정 도장:', 'Stamps:'),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-              ),
-              const SizedBox(width: 8),
-              ...state.templates.map((tpl) {
-                final cat = catMap[tpl.categoryId];
-                return Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: InputChip(
-                    avatar: Icon(
-                      tpl.isTodo ? Icons.check_box_outlined : Icons.approval_rounded,
-                      size: 15,
-                      color: cat?.color ?? AppColors.primary,
-                    ),
-                    label: Text(tpl.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-                    onPressed: () => notifier.applyTemplateToSelectedDate(tpl),
-                    onDeleted: state.templates.length > 1
-                        ? () => notifier.deleteTemplate(tpl.id)
-                        : null,
-                  ),
-                );
-              }),
-              ActionChip(
-                avatar: const Icon(Icons.add_rounded, size: 15),
-                label: Text(l10n.t('도장 추가', 'Add Stamp'), style: const TextStyle(fontSize: 12)),
-                onPressed: () => _showAddTemplateDialog(context, ref),
-              ),
-            ],
           ),
         ),
 
@@ -398,7 +705,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
             margin: const EdgeInsets.fromLTRB(12, 4, 12, 2),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             decoration: BoxDecoration(
-              color: _hoveredDragDate != null ? AppColors.primary : const Color(0xFF0284C7),
+              color: _hoveredDragDate != null ? AppColors.primary : const Color(0xFF3B6B8C),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
@@ -414,7 +721,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
                     _hoveredDragDate != null
                         ? '${DateFormat('M월 d일 (E)', 'ko_KR').format(_hoveredDragDate!)}로 이동 (손을 떼면 확정)'
                         : "'${state.pendingMoveItem!.title}' 이동 중 — 옮길 날짜 칸을 탭하세요",
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12.5),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -427,7 +734,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
                       minimumSize: Size.zero,
                     ),
                     onPressed: notifier.cancelPendingMove,
-                    child: const Text('취소', style: TextStyle(fontWeight: FontWeight.w800)),
+                    child: const Text('취소', style: TextStyle(fontWeight: FontWeight.w700)),
                   ),
               ],
             ),
@@ -448,7 +755,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
                 Expanded(
                   child: Text(
                     "'${state.copiedItem!.title}' 복사됨 · 빈 날짜 우클릭/꾹 누르기 또는 Cmd+V로 연속 붙여넣기",
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -469,7 +776,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
                   },
                   child: Text(
                     '${DateFormat('M/d').format(state.selectedDate)}에 붙여넣기',
-                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5),
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 11.5),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -481,13 +788,16 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
                     minimumSize: Size.zero,
                   ),
                   onPressed: notifier.clearCopiedItem,
-                  child: const Text('닫기', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                  child: const Text('닫기', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
                 ),
               ],
             ),
           ),
+    ];
 
-        // 본문: 월간 / 주간 / 일간 뷰 전환
+    // 본문: 월간 / 주간 / 일간 / 연간 뷰 (상단 헤더는 항상 100% 폭 고정, 아래 본문만 분할)
+    final calendarContent = Column(
+      children: [
         if (state.viewMode == CalendarViewMode.month) ...[
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -519,7 +829,7 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
                       selectedDate: state.selectedDate,
                       showLunarDates: state.showLunarDates,
                       events: state.visibleEvents,
-                      todos: state.visibleTodos,
+                      todos: state.calendarVisibleTodos,
                       suggestions: state.visibleSuggestions,
                       catMap: catMap,
                       onSelectDay: (d) {
@@ -562,19 +872,44 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
           ),
         ] else if (state.viewMode == CalendarViewMode.week)
           Expanded(
-            child: _WeekFocusedView(
-              selectedDate: state.selectedDate,
-              showLunarDates: state.showLunarDates,
-              events: state.visibleEvents,
-              todos: state.visibleTodos,
-              suggestions: state.visibleSuggestions,
-              catMap: catMap,
-              onSelectDay: (d) => notifier.selectDate(d),
+            child: useTimeline
+                ? WeekTimelineView(
+                    selectedDate: state.selectedDate,
+                    events: state.visibleEvents,
+                    todos: state.calendarVisibleTodos,
+                    catMap: catMap,
+                    onSelectDay: (d) => notifier.selectDate(d),
+                  )
+                : _WeekFocusedView(
+                    selectedDate: state.selectedDate,
+                    showLunarDates: state.showLunarDates,
+                    events: state.visibleEvents,
+                    todos: state.calendarVisibleTodos,
+                    suggestions: state.visibleSuggestions,
+                    catMap: catMap,
+                    onSelectDay: (d) => notifier.selectDate(d),
+                  ),
+          )
+        else if (state.viewMode == CalendarViewMode.year)
+          Expanded(
+            child: YearOverviewView(
+              initialYear: state.focusedMonth.year,
+              onSelectMonth: (monthDate) {
+                notifier.selectDate(monthDate);
+                notifier.setViewMode(CalendarViewMode.month);
+              },
             ),
           )
         else
           Expanded(
-            child: SelectedDayDetailPanel(date: state.selectedDate),
+            child: useTimeline
+                ? DayTimelineView(
+                    selectedDate: state.selectedDate,
+                    events: state.visibleEvents,
+                    todos: state.calendarVisibleTodos,
+                    catMap: catMap,
+                  )
+                : SelectedDayDetailPanel(date: state.selectedDate),
           ),
       ],
     );
@@ -584,40 +919,36 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
         ? spec.detailLayout
         : CalendarDetailLayout.bottomSheet;
 
+    final Widget bodySection;
     if (detailLayout == CalendarDetailLayout.bottomSheet ||
-        state.viewMode == CalendarViewMode.day) {
-      return calendarBody;
-    }
-
-    // 1) 폴더블 세로 힌지 책 모드 (좌: 달력 / 힌지 여백 / 우: 선택 날짜 상세)
-    if (detailLayout == CalendarDetailLayout.hingeBookSplit && spec.hingeBounds != null) {
+        state.viewMode == CalendarViewMode.day ||
+        state.viewMode == CalendarViewMode.year) {
+      bodySection = calendarContent;
+    } else if (detailLayout == CalendarDetailLayout.hingeBookSplit && spec.hingeBounds != null) {
+      // 1) 폴더블 세로 힌지 책 모드 (좌: 달력 / 힌지 여백 / 우: 선택 날짜 상세)
       final hingeWidth = spec.hingeBounds!.width.clamp(12.0, 48.0);
-      return Row(
+      bodySection = Row(
         children: [
-          Expanded(child: calendarBody),
+          Expanded(child: calendarContent),
           SizedBox(width: hingeWidth, child: const Center(child: VerticalDivider(width: 1))),
           Expanded(child: SelectedDayDetailPanel(date: state.selectedDate)),
         ],
       );
-    }
-
-    // 2) 폴더블 가로 힌지 테이블탑 모드 (상: 달력 / 힌지 여백 / 하: 선택 날짜 상세)
-    if (detailLayout == CalendarDetailLayout.hingeTabletopSplit && spec.hingeBounds != null) {
+    } else if (detailLayout == CalendarDetailLayout.hingeTabletopSplit && spec.hingeBounds != null) {
+      // 2) 폴더블 가로 힌지 테이블탑 모드 (상: 달력 / 힌지 여백 / 하: 선택 날짜 상세)
       final hingeHeight = spec.hingeBounds!.height.clamp(12.0, 48.0);
-      return Column(
+      bodySection = Column(
         children: [
-          Expanded(child: calendarBody),
+          Expanded(child: calendarContent),
           SizedBox(height: hingeHeight, child: const Center(child: Divider(height: 1))),
           Expanded(child: SelectedDayDetailPanel(date: state.selectedDate)),
         ],
       );
-    }
-
-    // 3) Medium 세로 태블릿/폴더블 (iPad mini·11" 세로, Z Fold 펼침 세로): 상하 분할
-    if (detailLayout == CalendarDetailLayout.bottomSplit) {
-      return Column(
+    } else if (detailLayout == CalendarDetailLayout.bottomSplit) {
+      // 3) Medium 세로 태블릿/폴더블 (iPad mini·11" 세로, Z Fold 펼침 세로): 상하 분할
+      bodySection = Column(
         children: [
-          Expanded(flex: 58, child: calendarBody),
+          Expanded(flex: 58, child: calendarContent),
           const Divider(height: 1),
           Expanded(
             flex: 42,
@@ -625,19 +956,27 @@ class _MonthCalendarViewState extends ConsumerState<MonthCalendarView> {
           ),
         ],
       );
+    } else {
+      // 4) Expanded / Large / 가로 태블릿: 좌우 마스터-디테일 분할
+      final calendarFlex = spec.isLarge ? 66 : 62;
+      final detailFlex = 100 - calendarFlex;
+      bodySection = Row(
+        children: [
+          Expanded(flex: calendarFlex, child: calendarContent),
+          const VerticalDivider(width: 1),
+          Expanded(
+            flex: detailFlex,
+            child: SelectedDayDetailPanel(date: state.selectedDate),
+          ),
+        ],
+      );
     }
 
-    // 4) Expanded / Large / 가로 태블릿: 좌우 마스터-디테일 분할
-    final calendarFlex = spec.isLarge ? 66 : 62;
-    final detailFlex = 100 - calendarFlex;
-    return Row(
+    return Column(
       children: [
-        Expanded(flex: calendarFlex, child: calendarBody),
-        const VerticalDivider(width: 1),
-        Expanded(
-          flex: detailFlex,
-          child: SelectedDayDetailPanel(date: state.selectedDate),
-        ),
+        ...topHeaderWidgets,
+        const Divider(height: 1),
+        Expanded(child: bodySection),
       ],
     );
   }
@@ -696,6 +1035,8 @@ class _WeekFocusedView extends ConsumerWidget {
           ..sort((a, b) => (b.isMustKeep ? 1 : 0).compareTo(a.isMustKeep ? 1 : 0));
         final daySuggestions = suggestions.where((s) => s.dateOnly == d).toList();
         final holiday = CalendarLayoutEngine.getKoreanHoliday(d);
+        final appState = ref.watch(appStateProvider);
+        final dayWeather = appState.weatherForDate(d);
 
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
@@ -714,31 +1055,46 @@ class _WeekFocusedView extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        DateFormat('M월 d일 (E)', 'ko_KR').format(d),
-                        style: TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 15,
-                          color: isSel ? AppColors.primary : null,
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              DateFormat('M월 d일 (E)', 'ko_KR').format(d),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                                color: isSel ? AppColors.primary : null,
+                              ),
+                            ),
+                            if (showLunarDates)
+                              Text(
+                                CalendarLayoutEngine.formatLunarDate(d),
+                                style: const TextStyle(fontSize: 11, color: Colors.grey),
+                              ),
+                            if (holiday != null)
+                              Text(
+                                holiday,
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.coral),
+                              ),
+                          ],
                         ),
-                      ),
-                      if (showLunarDates) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          CalendarLayoutEngine.formatLunarDate(d),
-                          style: const TextStyle(fontSize: 11, color: Colors.grey),
-                        ),
+                        if (dayWeather != null)
+                          WeekRowWeatherBadge(
+                            forecast: dayWeather,
+                            settings: appState.weatherSettings,
+                          ),
                       ],
-                      if (holiday != null) ...[
-                        const SizedBox(width: 8),
-                        Text(
-                          holiday,
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.coral),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                   const SizedBox(height: 6),
                   if (dayEvents.isEmpty && dayTodos.isEmpty && daySuggestions.isEmpty)
@@ -781,11 +1137,14 @@ class _WeekFocusedView extends ConsumerWidget {
                               ],
                               Expanded(
                                 child: Text(
-                                  '${ev.isMustKeep ? "★ " : ""}${ev.isAllDay ? "[종일/연결]" : DateFormat('HH:mm').format(ev.startAt)} ${ev.title}',
+                                  '${ev.isCancelled ? "[취소] " : (ev.isMustKeep ? "★ " : "")}${ev.isAllDay ? "[종일/연결]" : DateFormat('HH:mm').format(ev.startAt)} ${ev.title}',
                                   style: TextStyle(
-                                    fontWeight: ev.isMustKeep ? FontWeight.w800 : FontWeight.w700,
+                                    fontWeight: ev.isMustKeep ? FontWeight.w600 : FontWeight.w700,
                                     fontSize: 13,
-                                    color: ev.isMustKeep ? Colors.white : null,
+                                    decoration: ev.isCancelled ? TextDecoration.lineThrough : null,
+                                    color: ev.isCancelled
+                                        ? Colors.grey
+                                        : (ev.isMustKeep ? Colors.white : null),
                                   ),
                                 ),
                               ),
@@ -836,11 +1195,11 @@ class _WeekFocusedView extends ConsumerWidget {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.auto_awesome_rounded, size: 14, color: AppColors.violet),
+                              const Icon(Icons.event_repeat_rounded, size: 14, color: AppColors.violet),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
-                                  '[추천] ${sg.isAllDay ? "종일" : DateFormat('HH:mm').format(sg.suggestedStart)} ${sg.title}',
+                                  '[제안] ${sg.isAllDay ? "종일" : DateFormat('HH:mm').format(sg.suggestedStart)} ${sg.title}',
                                   style: const TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
@@ -856,7 +1215,7 @@ class _WeekFocusedView extends ConsumerWidget {
                                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                                 ),
                                 onPressed: () => notifier.acceptSuggestion(sg),
-                                child: const Text('확정', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                                child: const Text('확정', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
@@ -954,6 +1313,14 @@ class _WeekRowWidget extends ConsumerWidget {
                   final dayTodos = todos.where((t) => !t.isDeleted && t.dueDateOnly == day).toList()
                     ..sort((a, b) => (b.isMustKeep ? 1 : 0).compareTo(a.isMustKeep ? 1 : 0));
                   final daySuggestions = suggestions.where((s) => s.dateOnly == day).toList();
+                  final appState = ref.watch(appStateProvider);
+                  final dayProjectGoals = appState.enableTrackerTab
+                      ? appState.trackerProjects.where((p) {
+                          if (p.isArchived) return false;
+                          final goal = p.targetDate ?? p.endDateOnly;
+                          return goal.year == day.year && goal.month == day.month && goal.day == day.day;
+                        }).toList()
+                      : const <TrackerProject>[];
 
                   // 날짜 칸 우상단에 표시할 대표 스티커 (필수 일정 스티커 최우선)
                   String? cellStickerId;
@@ -992,13 +1359,29 @@ class _WeekRowWidget extends ConsumerWidget {
                           ),
                           child: InkWell(
                             onTap: () => onSelectDay(day),
-                            child: Container(
+                            onDoubleTap: () {
+                              onSelectDay(day);
+                              showEventOrTodoEditor(context, initialDate: day);
+                            },
+                            child: Builder(
+                              builder: (cellCtx) {
+                                final appState = ref.watch(appStateProvider);
+                                final dayWeather = appState.weatherForDate(day);
+                                final isDarkCell = Theme.of(cellCtx).brightness == Brightness.dark;
+                                final weatherBg = (dayWeather != null &&
+                                        appState.weatherSettings.showMonthBackground)
+                                    ? CalendarWeatherStyle.cellBackgroundTint(
+                                        dayWeather.condition,
+                                        isDark: isDarkCell,
+                                      )
+                                    : Colors.transparent;
+                                return Container(
                             decoration: BoxDecoration(
                               color: isHoveringDrop
                                   ? AppColors.primary.withValues(alpha: 0.16)
                                   : (isSelected
-                                      ? AppColors.primary.withValues(alpha: 0.08)
-                                      : Colors.transparent),
+                                      ? AppColors.primary.withValues(alpha: 0.10)
+                                      : weatherBg),
                               border: isHoveringDrop
                                   ? Border.all(color: AppColors.primary, width: 2)
                                   : Border(
@@ -1028,7 +1411,7 @@ class _WeekRowWidget extends ConsumerWidget {
                                           '${day.day}',
                                           style: TextStyle(
                                             fontSize: 12,
-                                            fontWeight: isToday || isSelected ? FontWeight.w800 : FontWeight.w600,
+                                            fontWeight: isToday || isSelected ? FontWeight.w600 : FontWeight.w600,
                                             color: isToday
                                                 ? Colors.white
                                                 : (!isCurrentMonth
@@ -1067,11 +1450,40 @@ class _WeekRowWidget extends ConsumerWidget {
                                         ),
                                       ] else
                                         const Spacer(),
+                                      if (dayWeather != null) ...[
+                                        MonthCellWeatherCorner(
+                                          forecast: dayWeather,
+                                          settings: appState.weatherSettings,
+                                        ),
+                                        if (cellStickerId != null) const SizedBox(width: 2),
+                                      ],
                                       if (cellStickerId != null)
                                         CalendarStickerBadge(stickerId: cellStickerId, size: 15),
                                     ],
                                   ),
                                   SizedBox(height: (topItemsOffset - 25).clamp(2, 56)),
+                                  ...dayProjectGoals.take(1).map(
+                                    (proj) => Container(
+                                      width: double.infinity,
+                                      margin: const EdgeInsets.only(bottom: 2),
+                                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.coralSoft,
+                                        borderRadius: BorderRadius.circular(5),
+                                        border: Border.all(color: AppColors.coral.withValues(alpha: 0.45)),
+                                      ),
+                                      child: Text(
+                                        proj.title,
+                                        style: const TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.coral,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ),
                                   ...singleEvents.take(maxSingleEvents).map((ev) {
                                     final catColor = catMap[ev.categoryId]?.color ?? AppColors.primary;
                                     final emphColor = Color(
@@ -1093,7 +1505,7 @@ class _WeekRowWidget extends ConsumerWidget {
                                                       '★ ${ev.title}',
                                                       style: const TextStyle(
                                                         fontSize: 9.8,
-                                                        fontWeight: FontWeight.w800,
+                                                        fontWeight: FontWeight.w600,
                                                         color: Colors.white,
                                                       ),
                                                       overflow: TextOverflow.ellipsis,
@@ -1112,8 +1524,13 @@ class _WeekRowWidget extends ConsumerWidget {
                                                 const SizedBox(width: 3),
                                                 Expanded(
                                                   child: Text(
-                                                    ev.title,
-                                                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+                                                    ev.isCancelled ? '[취소] ${ev.title}' : ev.title,
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w600,
+                                                      decoration: ev.isCancelled ? TextDecoration.lineThrough : null,
+                                                      color: ev.isCancelled ? Colors.grey : null,
+                                                    ),
                                                     overflow: TextOverflow.ellipsis,
                                                   ),
                                                 ),
@@ -1144,7 +1561,7 @@ class _WeekRowWidget extends ConsumerWidget {
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 12.5,
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
                                         ),
@@ -1206,7 +1623,7 @@ class _WeekRowWidget extends ConsumerWidget {
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 12.5,
-                                              fontWeight: FontWeight.w800,
+                                              fontWeight: FontWeight.w600,
                                             ),
                                           ),
                                         ),
@@ -1222,7 +1639,7 @@ class _WeekRowWidget extends ConsumerWidget {
                                       child: Row(
                                         children: [
                                           const Icon(
-                                            Icons.auto_awesome_rounded,
+                                            Icons.event_repeat_rounded,
                                             size: 9.5,
                                             color: AppColors.violet,
                                           ),
@@ -1244,7 +1661,9 @@ class _WeekRowWidget extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                          ),
+                          );
+                              },
+                            ),
                           ),
                         );
                       },
@@ -1301,7 +1720,7 @@ class _WeekRowWidget extends ConsumerWidget {
                             '${bar.continuesFromPrevWeek ? "━━ " : ""}${isMustKeep ? "★ " : ""}${bar.event.title}${bar.continuesToNextWeek ? " ━━▶" : ""}',
                             style: TextStyle(
                               fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w600,
                               color: isMustKeep ? Colors.white : catColor,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -1315,7 +1734,9 @@ class _WeekRowWidget extends ConsumerWidget {
                 return Positioned(
                   left: left,
                   top: top,
-                  width: width.clamp(24, constraints.maxWidth),
+                  width: constraints.maxWidth <= 24
+                      ? constraints.maxWidth
+                      : width.clamp(24, constraints.maxWidth),
                   height: barHeight,
                   child: CalendarDraggableContextItem(
                     dragData: 'ev:${bar.event.id}',
@@ -1337,7 +1758,7 @@ class _WeekRowWidget extends ConsumerWidget {
                         ),
                         child: Text(
                           isMustKeep ? '★ ${bar.event.title}' : bar.event.title,
-                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w800),
+                          style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
                         ),
                       ),
                     ),
@@ -1370,7 +1791,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
     }).toList()
       ..sort((a, b) => (b.isMustKeep ? 1 : 0).compareTo(a.isMustKeep ? 1 : 0));
 
-    final dayTodos = state.visibleTodos.where((t) => t.dueDateOnly == dayOnly).toList()
+    final dayTodos = state.calendarVisibleTodos.where((t) => t.dueDateOnly == dayOnly).toList()
       ..sort((a, b) => (b.isMustKeep ? 1 : 0).compareTo(a.isMustKeep ? 1 : 0));
     final daySuggestions = state.visibleSuggestions.where((s) => s.dateOnly == dayOnly).toList();
     final holiday = CalendarLayoutEngine.getKoreanHoliday(dayOnly);
@@ -1389,7 +1810,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                   children: [
                     Text(
                       l10n.formatMonthDayWeekday(dayOnly),
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
                     ),
                     if (state.showLunarDates || holiday != null)
                       Text(
@@ -1413,14 +1834,136 @@ class SelectedDayDetailPanel extends ConsumerWidget {
             ],
           ),
         ),
+        if (state.weatherForDate(dayOnly) != null)
+          DayDetailWeatherStrip(
+            forecast: state.weatherForDate(dayOnly)!,
+            settings: state.weatherSettings,
+            locationLabel: state.weatherLocationLabel,
+          ),
         const Divider(height: 1),
         Expanded(
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (state.enableTrackerTab) ...[
+                Builder(
+                  builder: (ctx) {
+                    final goalProjects = state.trackerProjects.where((p) {
+                      if (p.isArchived) return false;
+                      final goal = p.targetDate ?? p.endDateOnly;
+                      return goal.year == dayOnly.year && goal.month == dayOnly.month && goal.day == dayOnly.day;
+                    }).toList();
+                    if (goalProjects.isEmpty) return const SizedBox.shrink();
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.coralSoft.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.coral.withValues(alpha: 0.4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.t('프로젝트 목표일 (${goalProjects.length})', 'Project Goal Deadlines (${goalProjects.length})'),
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.coral),
+                          ),
+                          const SizedBox(height: 6),
+                          ...goalProjects.map((p) {
+                            final pct = (p.overallProgress() * 100).round();
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                children: [
+                                  Icon(p.category.icon, size: 14, color: AppColors.coral),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      p.title,
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${p.dDayLabel()} · $pct%',
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.coral),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+              if (state.enableTimetableTab && state.showTimetableOnCalendar && state.activeTimetables.isNotEmpty) ...[
+                Builder(
+                  builder: (ctx) {
+                    final profileMap = {for (final p in state.timetableProfiles) p.id: p};
+                    final dayClassItems = <(TimetableProfile, TimetableEntry)>[];
+                    for (final tt in state.activeTimetables) {
+                      final p = profileMap[tt.profileId];
+                      if (p == null) continue;
+                      for (final e in tt.entries.where((e) => e.weekday == dayOnly.weekday)) {
+                        dayClassItems.add((p, e));
+                      }
+                    }
+                    dayClassItems.sort((a, b) => a.$2.startMinutes.compareTo(b.$2.startMinutes));
+                    if (dayClassItems.isEmpty) return const SizedBox.shrink();
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.primarySoft.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.view_week_rounded, size: 16, color: AppColors.primary),
+                              const SizedBox(width: 6),
+                              Text(
+                                l10n.t('시간표 겹쳐 보기 (${dayClassItems.length})', 'Timetable Overlay (${dayClassItems.length})'),
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.primary),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: dayClassItems.map((pair) {
+                              final p = pair.$1;
+                              final e = pair.$2;
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: p.color.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: p.color.withValues(alpha: 0.35)),
+                                ),
+                                child: Text(
+                                  '${p.name} · ${e.subject} (${formatMinutesOfDay(e.startMinutes)}~${formatMinutesOfDay(e.endMinutes)})',
+                                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.color),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
               Text(
                 l10n.t('일정 (${dayEvents.length})', 'Events (${dayEvents.length})'),
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
               ),
               const SizedBox(height: 8),
               if (dayEvents.isEmpty)
@@ -1490,8 +2033,24 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                                         '★ 반드시 지켜야 할 일정',
                                         style: TextStyle(
                                           fontSize: 11,
-                                          fontWeight: FontWeight.w800,
+                                          fontWeight: FontWeight.w600,
                                           color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  if (ev.isCancelled)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: Colors.grey.withValues(alpha: 0.2),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        l10n.t('취소됨', 'Cancelled'),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.grey,
                                         ),
                                       ),
                                     ),
@@ -1507,7 +2066,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                                       cat?.name ?? '일반',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w600,
                                         color: cat?.color ?? AppColors.primary,
                                       ),
                                     ),
@@ -1526,7 +2085,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                                       dday,
                                       style: const TextStyle(
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w600,
                                         color: AppColors.coral,
                                       ),
                                     ),
@@ -1564,7 +2123,15 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(ev.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                        Text(
+                          ev.title,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            decoration: ev.isCancelled ? TextDecoration.lineThrough : null,
+                            color: ev.isCancelled ? Theme.of(context).hintColor : null,
+                          ),
+                        ),
                         const SizedBox(height: 4),
                         Text(
                           ev.isAllDay
@@ -1630,6 +2197,109 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                             ),
                           ),
                         ],
+                        if (ev.anniversaryKind != null || ev.giftHistory.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkPrimarySoft.withValues(alpha: 0.35)
+                                  : AppColors.primarySoft.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: (isDark ? AppColors.darkPrimary : AppColors.primary)
+                                    .withValues(alpha: 0.25),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${(ev.anniversaryKind ?? AnniversaryKind.birthday).emoji} ${l10n.t('기념일 · 경조사 히스토리', 'Anniversary & Gift History')}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark ? AppColors.darkPrimaryLight : AppColors.primary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                if (ev.giftHistory.isEmpty)
+                                  Text(
+                                    l10n.t('아직 선물·축의금 기록이 없습니다.', 'No gift records yet.'),
+                                    style: AppTypography.caption.copyWith(
+                                      color: Theme.of(context).hintColor,
+                                    ),
+                                  )
+                                else
+                                  ...ev.giftHistory.take(3).map(
+                                        (g) => Padding(
+                                          padding: const EdgeInsets.only(bottom: 2),
+                                          child: Text(
+                                            '• ${g.formatOneLineKo()}',
+                                            style: AppTypography.caption,
+                                          ),
+                                        ),
+                                      ),
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: const Icon(Icons.add_rounded, size: 15),
+                                      label: Text(l10n.t('기록 추가', 'Add Record')),
+                                      onPressed: () => showAddGiftHistoryDialog(
+                                        context,
+                                        eventTitle: ev.title,
+                                        initialYear: dayOnly.year,
+                                        onSave: ({
+                                          required year,
+                                          required direction,
+                                          amountWon,
+                                          required itemNote,
+                                          placeMealNote,
+                                          memo,
+                                        }) {
+                                          notifier.addGiftHistoryEntry(
+                                            eventId: ev.id,
+                                            year: year,
+                                            direction: direction,
+                                            amountWon: amountWon,
+                                            itemNote: itemNote,
+                                            placeMealNote: placeMealNote,
+                                            memo: memo,
+                                            defaultKind: ev.anniversaryKind ?? AnniversaryKind.birthday,
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    ActionChip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: const Icon(Icons.shopping_bag_outlined, size: 15),
+                                      label: Text(l10n.t('쇼핑에 선물 추가', 'Add Gift to Shop')),
+                                      onPressed: () {
+                                        if (!state.enableShoppingList) {
+                                          notifier.setEnableShoppingList(true);
+                                        }
+                                        notifier.addShoppingItem(
+                                          groupId: kShoppingGroupGroceryId,
+                                          title: '${ev.title} 선물',
+                                        );
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(
+                                            content: Text("'${ev.title} 선물'이 쇼핑 리스트에 추가되었습니다."),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         if (ev.description != null && ev.description!.trim().isNotEmpty) ...[
                           const SizedBox(height: 10),
                           Container(
@@ -1658,7 +2328,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       '마감 할 일 (${dayTodos.length})',
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
@@ -1751,13 +2421,13 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    const Icon(Icons.auto_awesome_rounded, size: 16, color: AppColors.violet),
+                    const Icon(Icons.event_repeat_rounded, size: 16, color: AppColors.violet),
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '스마트 반복 · 추천 일정 (${daySuggestions.length})',
+                        '반복 제안 일정 (${daySuggestions.length})',
                         style: const TextStyle(
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           fontSize: 14,
                           color: AppColors.violet,
                         ),
@@ -1795,10 +2465,10 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: Text(
-                                '✨ ${sg.reasonBadge}',
+                                sg.reasonBadge,
                                 style: const TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w600,
                                   color: AppColors.violet,
                                 ),
                               ),
@@ -1815,7 +2485,7 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        Text(sg.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                        Text(sg.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 2),
                         Text(
                           sg.isAllDay
@@ -1832,23 +2502,17 @@ class SelectedDayDetailPanel extends ConsumerWidget {
                           runSpacing: 6,
                           children: [
                             FilledButton.tonalIcon(
-                              style: FilledButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              ),
+                              style: AppButtonStyles.toolbarFilled,
                               onPressed: () => notifier.acceptSuggestion(sg),
                               icon: const Icon(Icons.check_rounded, size: 16),
-                              label: const Text('일정 확정', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                              label: const Text('일정 확정'),
                             ),
                             if (sg.suggestedRrule != null)
                               OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                ),
+                                style: AppButtonStyles.toolbarOutlined,
                                 onPressed: () => notifier.acceptSuggestion(sg, registerAsRecurring: true),
                                 icon: const Icon(Icons.repeat_rounded, size: 15),
-                                label: const Text('정식 반복 등록', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                label: const Text('정식 반복 등록'),
                               ),
                             TextButton(
                               style: TextButton.styleFrom(

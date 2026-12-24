@@ -124,7 +124,6 @@ Future<void> showFourMapsSelectorDialog(BuildContext context, String address) as
     context: context,
     builder: (ctx) {
       return AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
         contentPadding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -143,7 +142,7 @@ Future<void> showFourMapsSelectorDialog(BuildContext context, String address) as
               const SizedBox(height: 14),
               Text(
                 l10n.t('지도 앱으로 이동하시겠습니까?', 'Open location in Maps?'),
-                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),

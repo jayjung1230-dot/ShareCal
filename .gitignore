@@ -26,6 +26,8 @@ key.properties
 .env.local
 
 # Release binaries (upload via GitHub Releases instead of git history)
+releases/local-full/
+releases/**/*.app/
 releases/**/*.apk
 releases/**/*.aab
 releases/**/*.ipa

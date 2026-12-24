@@ -72,7 +72,7 @@ class SwipeToDeleteWrapper extends StatelessWidget {
               l10n.t('삭제', 'Delete'),
               style: const TextStyle(
                 color: Colors.white,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 fontSize: 14,
               ),
             ),
@@ -88,7 +88,7 @@ class SwipeToDeleteWrapper extends StatelessWidget {
               isTodo
                   ? l10n.t('할 일 삭제', 'Delete To-Do')
                   : l10n.t('일정 삭제', 'Delete Event'),
-              style: const TextStyle(fontWeight: FontWeight.w800),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             content: Text(
               isTodo

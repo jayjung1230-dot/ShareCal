@@ -1,8 +1,9 @@
 # 유니버설 스마트 캘린더 앱 시스템 설계도 (ARCHITECTURE)
 
-> **기반 문서**: [PRD.md](./PRD.md) (v2.4) · [DESIGN_AND_FEATURE_SPEC.md](./DESIGN_AND_FEATURE_SPEC.md) (v1.1)  
-> **문서 버전**: v3.5 (4단계 태블릿/폴더블 힌지 엔진 · 3년 Instances 동기화 · SNS 타깃 Intent/Pasteboard · PrivacyInfo.xcprivacy 완비)  
-> **작성일**: 2026-11-29  
+> **기반 문서**: [PRD.md](./PRD.md) (v2.4) · [DESIGN_AND_FEATURE_SPEC.md](./DESIGN_AND_FEATURE_SPEC.md) (v2.9)  
+> **문서 버전**: v4.9 (Google 공동 달력 일정 양방향 Push/Pull 및 초대 달력 자동 발견 완성 · 월급제/시급제 주휴수당 월 경계 보강 · 70개 파일 40개 테스트 0-위반)  
+> **작성일**: 2026-12-06  
+> **모듈별 상세 설계서**: [01 달력·할일](./docs/modules/01_calendar_and_todo.md) · [02 공동 달력](./docs/modules/02_shared_calendars.md) · [03 학교·가족 시간표](./docs/modules/03_timetable.md) · [04 프로젝트·포모도로·역산 플래너](./docs/modules/04_project_tracker_and_pomodoro.md) · [05 프로필·검색·리포트·동기화·위젯](./docs/modules/05_profile_search_reports_sync.md) · [06 Android 공유·ML Kit OCR](./docs/modules/06_MOBILE_SHARE_CAPTURE_SPEC.md) · [07 주간 요약 카드·연간 히트맵](./docs/modules/07_WEEKLY_CARD_AND_YEAR_HEATMAP_SPEC.md) · [08 포스트잇 메모 보드·Google Tasks](./docs/modules/08_NOTEPAD_TODO_AND_GOOGLE_TASKS_SPEC.md) · [09 쇼핑 리스트·주차 합계](./docs/modules/09_SHOPPING_LIST_SPEC.md) · [10 방문 카운터·통계](./docs/modules/10_VISIT_COUNTER_SPEC.md) · [11 기념일·경조사 히스토리](./docs/modules/11_ANNIVERSARY_AND_GIFT_HISTORY_SPEC.md) · [12 교대·유연 근무표](./docs/modules/12_SHIFT_SCHEDULE_SPEC.md) · [향후 백로그](./docs/FUTURE_BACKLOG.md)  
 > **핵심 아키텍처 원칙**: **개발자 서버비 0원 · 인증 심사비 0원 · 수동 설정 0회** — ① 기기 OS 달력(`EventKit`/`CalendarContract`) 0초 자동 연동(방식 1) + ② 클라이언트 직접 원탭 Google OAuth 2.0(`google_sign_in`/PKCE) 기반 개인 Google 클라우드(`Google Calendar` + `Google Drive appDataFolder`) LWW 동기화(방식 2) + ③ 100% 온디바이스 추천·알림·한국어 NLP 엔진
 
 ---
@@ -15,8 +16,10 @@
 | **2** | **사용자 편의성 극대화 (토큰/이메일 수동 입력 0회)** | 수동 토큰·이메일 입력창 대신 **`[Google로 계속하기]` 원탭 OAuth 2.0(네이티브 계정 피커 + 데스크탑 Loopback PKCE)**을 적용. 로그인 즉시 ID 토큰에서 이메일을 자동 추출해 중복 달력을 숨기고, OS 보안 저장소(Keychain/Keystore)에서 토큰을 무음 자동 갱신(Silent Refresh) |
 | **3** | **Google 보안 심사비(CASA 유료 감사) 0원 유지** | 토큰을 개발자 서버로 절대 전송하지 않는 **100% 온디바이스 클라이언트 OAuth 구조**를 채택하고, 앱 고유 데이터 동기화에는 Google의 비민감 권장 권한인 **`drive.appdata`(앱 전용 숨김 폴더 한정)**를 우선 사용하여 서버형 앱에 부과되는 유료 보안 감사(CASA) 비용을 원천 회피 |
 | **4** | **마지막 입력 시간 기준(LWW) 충돌 및 덮어쓰기 방지** | 파일 통째 덮어쓰기 대신 **개별 레코드 단위 `updated_at_ms`(UTC 밀리초)** + 소프트 삭제 표식(`is_deleted`)으로 병합하여, 서로 다른 일정은 모두 보존하고 동일 항목 충돌 시에만 마지막 입력본 채택 |
-| **5** | **사용자 조작 실수 및 잘못된 동기화 복구** | 모든 변경 직전 스냅샷을 로컬 `undo_stack`에 기록 → **즉시 `[실행 취소]` 캡슐 + `Cmd/Ctrl+Z` + 30일 복원함** 제공. 복원 시 현재 시각으로 `updated_at_ms`를 갱신해 전 기기에 복원본 전파 |
-| **6** | **AI 및 공유 카드 운영비 0원 보장** | ① 기본 일정 추출·반복 추천은 **100% 온디바이스 한국어 NLP 및 패턴 엔진(비용 0원)**으로 처리하고, ② 고도화 AI만 무상태 Cloudflare Worker 무료 티어(일 10만 요청 무료)로 중계하며, ③ 공유 카드는 실제 PNG 렌더링 + 무상태 URL 방식으로 DB 비용 0원 유지 |
+| **5** | **사용자 조작 실수 및 잘못된 동기화 복구** | 모든 변경 직전 스냅샷을 로컬 `undo_stack`에 기록 → **즉시 `[Undo · 되돌리기]` 5초 캡슐 + `Cmd/Ctrl+Z`** 제공(더보기 내 영구 복원함 UI는 제거해 화면 단순화). 복원 시 현재 시각으로 `updated_at_ms`를 갱신해 전 기기에 복원본 전파 |
+| **6** | **AI 및 공유 카드 운영비 0원 보장** | ① 기본 일정 추출·반복 추천·통합 검색은 **100% 온디바이스 한국어 NLP/인덱스 엔진(비용 0원)**으로 처리하고, ② 고도화 AI만 무상태 Cloudflare Worker 무료 티어(일 10만 요청 무료)로 중계하며, ③ 공유 카드는 실제 PNG 렌더링 + 무상태 URL 방식으로 DB 비용 0원 유지 |
+| **7** | **선택형 모듈 아키텍처 (시간표 · 근무표 · 기념일 · 프로젝트 트래커)** | 일반 사용자에게 불필요한 복잡도를 주지 않도록 `학교·가족 시간표`, `교대·유연 근무표`, `기념일 전용 탭`, `학습·루틴 프로젝트 트래커(+포모도로·D-Day 역산 플래너)`는 **더보기에서 ON/OFF하는 독립 모듈**로 분리하고, 공용 `FamilyProfile` + Google Drive `appDataFolder` LWW 동기화로 전 기기 일관성 보장 |
+| **8** | **엄격한 5계층 단방향 모듈화 & 자동 하이브리드 동기화** | 총 **70개 Dart 파일 · 계층 위반 0건 · 순환 참조 0건 · 39개 단위/오버플로우/대비 테스트 통과** 준수 (`ReminderNotificationGateway` DIP, `AppStateNotifier` 6개 도메인 `part`/`mixin` 분리: `core`·`sync`·`timetable`·`tracker`·`lifestyle`·`shift`). Google OAuth(Android `GOOGLE_ANDROID_CLIENT_ID` 자동 분기 · 12초 HTTP 타임아웃) 연결 시 **5초 디바운스 자동 백그라운드 동기화 + 앱 복귀(30초 쿨다운) 자동 동기화**, **Google Tasks → Google Drive LWW 순차 병합**(`ek_ev_` OS 이벤트 중복 업로드 차단 · 오류 시 로컬 데이터 100% 보존), 백업 Schema v4/ICS 복원 후 알림 자동 재동기화, Android ML Kit 한국어 오프라인 OCR 및 홈 위젯 3종 내장 |
 
 ---
 

@@ -11,18 +11,34 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.CalendarContract
 import android.provider.ContactsContract
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileOutputStream
+import java.security.KeyStore
 import java.util.Calendar
 import java.util.TimeZone
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     private val contactsChannelName = "com.smartcal/contacts"
@@ -34,6 +50,59 @@ class MainActivity : FlutterActivity() {
     private var pendingCalendarResult: MethodChannel.Result? = null
     private var pendingOAuthResult: MethodChannel.Result? = null
     private var pendingOAuthScheme: String? = null
+    private var nativeChannel: MethodChannel? = null
+    private var pendingSharedPayload: Map<String, Any?>? = null
+    private val keystoreAlias = "sharecal_secure_aes_key"
+
+    private fun getOrCreateAesKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(keystoreAlias, null) as? SecretKey)?.let { return it }
+        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            keystoreAlias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGen.init(spec)
+        return keyGen.generateKey()
+    }
+
+    private fun encryptSecureString(plain: String): String {
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateAesKey())
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+            val combined = ByteArray(iv.size + ciphertext.size)
+            System.arraycopy(iv, 0, combined, 0, iv.size)
+            System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
+            "enc_v1:" + Base64.encodeToString(combined, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            plain
+        }
+    }
+
+    private fun decryptSecureString(encoded: String): String? {
+        return try {
+            val raw = Base64.decode(encoded.removePrefix("enc_v1:"), Base64.NO_WRAP)
+            if (raw.size <= 12) return null
+            val iv = raw.copyOfRange(0, 12)
+            val ciphertext = raw.copyOfRange(12, raw.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateAesKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleShareIntent(intent, pushToFlutter = false)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -45,7 +114,9 @@ class MainActivity : FlutterActivity() {
             pendingOAuthResult = null
             pendingOAuthScheme = null
             res?.success(uri.toString())
+            return
         }
+        handleShareIntent(intent, pushToFlutter = true)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -71,8 +142,9 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, nativeChannelName)
-            .setMethodCallHandler { call, result ->
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, nativeChannelName)
+        nativeChannel = channel
+        channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getDeviceCalendarsAndEvents" -> {
                         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR)
@@ -179,14 +251,27 @@ class MainActivity : FlutterActivity() {
                         val key = args?.get("key")?.toString() ?: ""
                         val value = args?.get("value")?.toString() ?: ""
                         val prefs = getSharedPreferences("smartcal_oauth_secure", Context.MODE_PRIVATE)
-                        prefs.edit().putString(key, value).apply()
+                        val encrypted = encryptSecureString(value)
+                        prefs.edit().putString(key, encrypted).apply()
                         result.success(true)
                     }
                     "readSecureValue" -> {
                         val args = call.arguments as? Map<*, *>
                         val key = args?.get("key")?.toString() ?: ""
                         val prefs = getSharedPreferences("smartcal_oauth_secure", Context.MODE_PRIVATE)
-                        result.success(prefs.getString(key, null))
+                        val stored = prefs.getString(key, null)
+                        if (stored == null) {
+                            result.success(null)
+                        } else if (stored.startsWith("enc_v1:")) {
+                            result.success(decryptSecureString(stored))
+                        } else {
+                            // 기존 평문 토큰을 Android Keystore AES-256-GCM 암호문으로 자동 마이그레이션
+                            val reEncrypted = encryptSecureString(stored)
+                            if (reEncrypted.startsWith("enc_v1:")) {
+                                prefs.edit().putString(key, reEncrypted).apply()
+                            }
+                            result.success(stored)
+                        }
                     }
                     "deleteSecureValue" -> {
                         val args = call.arguments as? Map<*, *>
@@ -195,9 +280,205 @@ class MainActivity : FlutterActivity() {
                         prefs.edit().remove(key).apply()
                         result.success(true)
                     }
+                    "getCoarseLocation" -> {
+                        val hasCoarse = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+                        val hasFine = ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.ACCESS_FINE_LOCATION
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!hasCoarse && !hasFine) {
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+                                4104
+                            )
+                            result.success(null)
+                        } else {
+                            try {
+                                val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                                val providers = listOf(
+                                    LocationManager.NETWORK_PROVIDER,
+                                    LocationManager.GPS_PROVIDER,
+                                    LocationManager.PASSIVE_PROVIDER
+                                )
+                                var best: Location? = null
+                                for (p in providers) {
+                                    val loc = try { lm.getLastKnownLocation(p) } catch (_: Exception) { null }
+                                    if (loc != null && (best == null || loc.time > best.time)) {
+                                        best = loc
+                                    }
+                                }
+                                if (best != null) {
+                                    result.success(mapOf("lat" to best.latitude, "lon" to best.longitude))
+                                } else {
+                                    result.success(null)
+                                }
+                            } catch (_: Exception) {
+                                result.success(null)
+                            }
+                        }
+                    }
+                    "updateHomeWidget" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val title = args?.get("title")?.toString() ?: "ShareCal"
+                        val summary = args?.get("summary")?.toString() ?: ""
+                        val lines = (args?.get("lines") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                        val wPrefs = getSharedPreferences("sharecal_widget", Context.MODE_PRIVATE)
+                        val editor = wPrefs.edit()
+                            .putString("title", title)
+                            .putString("summary", summary)
+                            .putString("body", lines.take(8).joinToString("\n"))
+                        if (args?.containsKey("ddayLines") == true) {
+                            val ddayLines = (args["ddayLines"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                            editor.putString("ddayBody", ddayLines.take(4).joinToString("\n"))
+                        }
+                        if (args?.containsKey("todayShiftLabel") == true) {
+                            editor.putString("todayShift", args["todayShiftLabel"]?.toString() ?: "")
+                        }
+                        if (args?.containsKey("pomodoroStatus") == true) {
+                            editor.putString("pomodoroStatus", args["pomodoroStatus"]?.toString() ?: "")
+                        }
+                        if (args?.containsKey("pomodoroRemaining") == true) {
+                            editor.putString("pomodoroRemaining", args["pomodoroRemaining"]?.toString() ?: "")
+                        }
+                        if (args?.containsKey("pomodoroRunning") == true) {
+                            editor.putBoolean("pomodoroRunning", args["pomodoroRunning"] as? Boolean ?: false)
+                        }
+                        editor.apply()
+                        ShareCalWidgetProvider.updateAllWidgets(this)
+                        ShareCalDdayWidgetProvider.updateAllWidgets(this)
+                        ShareCalPomodoroWidgetProvider.updateAllWidgets(this)
+                        result.success(true)
+                    }
+                    "getPendingIncomingShare" -> {
+                        val payload = pendingSharedPayload
+                        pendingSharedPayload = null
+                        result.success(payload)
+                    }
+                    "extractImageText" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val imagePath = args?.get("imagePath")?.toString() ?: ""
+                        extractKoreanOcrText(imagePath, result)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun handleShareIntent(intent: Intent?, pushToFlutter: Boolean) {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val mime = intent.type ?: ""
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        var copiedImagePath: String? = null
+
+        if (mime.startsWith("image/")) {
+            val extraUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            val clipUri: Uri? = intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            val streamUri = extraUri ?: clipUri
+            if (streamUri != null) {
+                copiedImagePath = copySharedImageToCache(streamUri)
+            }
+        }
+
+        if (sharedText.isNullOrEmpty() && copiedImagePath.isNullOrEmpty()) return
+        val payload = hashMapOf<String, Any?>(
+            "text" to sharedText,
+            "imagePath" to copiedImagePath,
+            "source" to "android_share",
+            "receivedAtMs" to System.currentTimeMillis()
+        )
+        if (pushToFlutter && nativeChannel != null) {
+            pendingSharedPayload = null
+            runOnUiThread {
+                nativeChannel?.invokeMethod("onIncomingShare", payload)
+            }
+        } else {
+            pendingSharedPayload = payload
+        }
+    }
+
+    /// content:// URI 이미지를 cacheDir/shared_imports/ 로 안전 복사 (최대 15MB 제한 + 24시간 지난 캐시 정리)
+    private fun copySharedImageToCache(uri: Uri): String? {
+        return try {
+            val dir = File(cacheDir, "shared_imports")
+            if (!dir.exists()) dir.mkdirs()
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            dir.listFiles()?.forEach { f ->
+                if (f.lastModified() < cutoff) f.delete()
+            }
+            val dest = File(dir, "share_${System.currentTimeMillis()}.jpg")
+            val maxBytes = 15L * 1024L * 1024L
+            var totalRead = 0L
+            val inputStream = if (uri.scheme == "file" && !uri.path.isNullOrEmpty()) {
+                File(uri.path!!).inputStream()
+            } else {
+                contentResolver.openInputStream(uri)
+            }
+            inputStream?.use { input ->
+                FileOutputStream(dest).use { output ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        totalRead += n
+                        if (totalRead > maxBytes) {
+                            dest.delete()
+                            return null
+                        }
+                        output.write(buf, 0, n)
+                    }
+                }
+            } ?: return null
+            if (dest.length() > 0L) dest.absolutePath else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /// 온디바이스 ML Kit 한국어 OCR (오프라인 · 무서버)
+    private fun extractKoreanOcrText(imagePath: String, result: MethodChannel.Result) {
+        if (imagePath.isBlank()) {
+            result.success("")
+            return
+        }
+        val file = File(imagePath)
+        if (!file.exists()) {
+            result.success("")
+            return
+        }
+        try {
+            val image = InputImage.fromFilePath(this, Uri.fromFile(file))
+            val recognizer = TextRecognition.getClient(
+                KoreanTextRecognizerOptions.Builder().build()
+            )
+            var replied = false
+            recognizer.process(image)
+                .addOnSuccessListener { visionText ->
+                    recognizer.close()
+                    if (!replied) {
+                        replied = true
+                        result.success(visionText.text ?: "")
+                    }
+                }
+                .addOnFailureListener {
+                    recognizer.close()
+                    if (!replied) {
+                        replied = true
+                        result.success("")
+                    }
+                }
+        } catch (_: Exception) {
+            result.success("")
+        }
     }
 
     /// Google 메시지 · 삼성 메시지 · 기본 문자 앱 모두에서 본문이 정확히 채워지는 표준 ACTION_SENDTO 호출

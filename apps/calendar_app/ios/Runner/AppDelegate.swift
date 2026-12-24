@@ -1,3 +1,4 @@
+import AppIntents
 import Contacts
 import EventKit
 import Flutter
@@ -89,6 +90,16 @@ import UserNotifications
         let args = call.arguments as? [String: Any]
         let key = (args?["key"] as? String) ?? ""
         result(Self.deleteKeychainValue(key: key))
+      case "updateHomeWidget":
+        let args = call.arguments as? [String: Any]
+        let defaults = UserDefaults.standard
+        defaults.set((args?["title"] as? String) ?? "ShareCal", forKey: "sharecal_widget_title")
+        defaults.set((args?["summary"] as? String) ?? "", forKey: "sharecal_widget_summary")
+        defaults.set((args?["lines"] as? [String]) ?? [], forKey: "sharecal_widget_lines")
+        defaults.set((args?["pomodoroStatus"] as? String) ?? "", forKey: "sharecal_widget_pomodoro")
+        defaults.set((args?["pomodoroRemaining"] as? String) ?? "", forKey: "sharecal_widget_pomodoro_remaining")
+        defaults.set((args?["pomodoroRunning"] as? Bool) ?? false, forKey: "sharecal_widget_pomodoro_running")
+        result(true)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -390,5 +401,54 @@ import UserNotifications
         }
       }
     }
+  }
+}
+
+@available(iOS 16.0, *)
+struct OpenShareCalTodayIntent: AppIntent {
+  static var title: LocalizedStringResource = "ShareCal 오늘 일정 보기"
+  static var description = IntentDescription("ShareCal에서 오늘 일정과 할 일을 확인합니다.")
+  static var openAppWhenRun: Bool = true
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let summary = UserDefaults.standard.string(forKey: "sharecal_widget_summary") ?? "오늘 일정을 확인합니다."
+    return .result(dialog: IntentDialog("\(summary)"))
+  }
+}
+
+@available(iOS 16.0, *)
+struct StartShareCalPomodoroIntent: AppIntent {
+  static var title: LocalizedStringResource = "ShareCal 포모도로 집중 시작"
+  static var description = IntentDescription("ShareCal 프로젝트 트래커의 포모도로 집중 타이머를 엽니다.")
+  static var openAppWhenRun: Bool = true
+
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    let pomo = UserDefaults.standard.string(forKey: "sharecal_widget_pomodoro") ?? ""
+    let msg = pomo.isEmpty ? "ShareCal 포모도로 집중 타이머를 열었습니다." : pomo
+    return .result(dialog: IntentDialog("\(msg)"))
+  }
+}
+
+@available(iOS 16.0, *)
+struct ShareCalAppShortcuts: AppShortcutsProvider {
+  static var appShortcuts: [AppShortcut] {
+    AppShortcut(
+      intent: OpenShareCalTodayIntent(),
+      phrases: [
+        "\(.applicationName) 오늘 일정 알려줘",
+        "\(.applicationName) 오늘 일정 보기",
+      ],
+      shortTitle: "오늘 일정 보기",
+      systemImageName: "calendar"
+    )
+    AppShortcut(
+      intent: StartShareCalPomodoroIntent(),
+      phrases: [
+        "\(.applicationName) 포모도로 시작",
+        "\(.applicationName) 집중 타이머 열어줘",
+      ],
+      shortTitle: "포모도로 집중",
+      systemImageName: "timer"
+    )
   }
 }

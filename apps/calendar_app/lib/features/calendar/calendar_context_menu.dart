@@ -258,7 +258,7 @@ Future<void> showEventContextMenu({
             Expanded(
               child: Text(
                 masterEvent.title,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -303,10 +303,10 @@ Future<void> showEventContextMenu({
               },
               child: Tooltip(
                 message: l10n.t('스티커 해제', 'Clear sticker'),
-                child: const CircleAvatar(
+                child: CircleAvatar(
                   radius: 12,
-                  backgroundColor: Color(0xFFF1F5F9),
-                  child: Icon(Icons.close_rounded, size: 14, color: Colors.grey),
+                  backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: Icon(Icons.close_rounded, size: 14, color: Theme.of(context).hintColor),
                 ),
               ),
             ),
@@ -330,6 +330,26 @@ Future<void> showEventContextMenu({
                   ? l10n.t('필수 일정 강조 끄기', 'Remove Must-Keep')
                   : l10n.t('★ 필수 일정으로 강조', '★ Mark as Must-Keep'),
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            ),
+          ],
+        ),
+      ),
+      // 1-2. 일정 취소 표시 토글 (삭제 대신 취소선 유지 · 알림 자동 해제)
+      PopupMenuItem<String>(
+        value: 'toggle_cancelled',
+        child: Row(
+          children: [
+            Icon(
+              masterEvent.isCancelled ? Icons.restore_rounded : Icons.event_busy_rounded,
+              size: 19,
+              color: masterEvent.isCancelled ? AppColors.emerald : Colors.grey,
+            ),
+            const SizedBox(width: 10),
+            Text(
+              masterEvent.isCancelled
+                  ? l10n.t('일정 취소 해제 (복원)', 'Restore Cancelled Event')
+                  : l10n.t('일정 취소 표시 (취소선)', 'Mark as Cancelled'),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -445,7 +465,7 @@ Future<void> showEventContextMenu({
           children: [
             const Icon(Icons.share_rounded, size: 19, color: AppColors.primary),
             const SizedBox(width: 10),
-            Text(l10n.t('스마트 카드 공유 / 예약 공유', 'Smart Share / Schedule Share'), style: const TextStyle(fontSize: 13.5)),
+            Text(l10n.t('일정 공유 · 예약 발송', 'Share / Schedule Send'), style: const TextStyle(fontSize: 13.5)),
           ],
         ),
       ),
@@ -480,6 +500,9 @@ Future<void> showEventContextMenu({
   switch (selected) {
     case 'toggle_must_keep':
       notifier.toggleEventMustKeep(masterEvent.id);
+      break;
+    case 'toggle_cancelled':
+      notifier.toggleEventCancelled(masterEvent.id);
       break;
     case 'edit':
       await showEventOrTodoEditor(context, initialDate: masterEvent.startDateOnly, existingEvent: masterEvent);
@@ -537,7 +560,7 @@ Future<void> showTodoContextMenu({
             Expanded(
               child: Text(
                 todo.title,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                 overflow: TextOverflow.ellipsis,
               ),
             ),
@@ -574,10 +597,10 @@ Future<void> showTodoContextMenu({
                 Navigator.of(context).pop();
                 notifier.setTodoSticker(todo.id, null);
               },
-              child: const CircleAvatar(
+              child: CircleAvatar(
                 radius: 12,
-                backgroundColor: Color(0xFFF1F5F9),
-                child: Icon(Icons.close_rounded, size: 14, color: Colors.grey),
+                backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                child: Icon(Icons.close_rounded, size: 14, color: Theme.of(context).hintColor),
               ),
             ),
           ],
@@ -772,7 +795,7 @@ Future<void> showEmptyDayContextMenu({
         height: 34,
         child: Text(
           l10n.t('${l10n.formatMonthDayWeekday(dayOnly)} 빠른 등록', 'Quick Add · ${l10n.formatMonthDayWeekday(dayOnly)}'),
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppColors.primary),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: AppColors.primary),
         ),
       ),
       const PopupMenuDivider(height: 8),
@@ -788,7 +811,7 @@ Future<void> showEmptyDayContextMenu({
                   l10n.t("여기에 '${state.copiedItem!.title}' 붙여넣기", "Paste '${state.copiedItem!.title}' here"),
                   style: const TextStyle(
                     fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.emerald,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -823,9 +846,9 @@ Future<void> showEmptyDayContextMenu({
         value: 'new_ai',
         child: Row(
           children: [
-            const Icon(Icons.auto_awesome_rounded, size: 19, color: AppColors.primary),
+            const Icon(Icons.content_paste_go_rounded, size: 19, color: AppColors.primary),
             const SizedBox(width: 10),
-            Text(l10n.t('AI 문장 붙여넣기로 등록', 'Extract with AI Text'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+            Text(l10n.t('문장 붙여넣기로 등록', 'Paste Text to Event'), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
