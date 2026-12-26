@@ -4,6 +4,9 @@ import 'package:calendar_app/core/adaptive_shell/adaptive_layout.dart';
 import 'package:calendar_app/core/l10n/app_l10n.dart';
 import 'package:calendar_app/core/widgets/swipe_to_delete.dart';
 import 'package:calendar_app/core/utils/html_description_cleaner.dart';
+import 'package:calendar_app/data/billing/tip_jar_service.dart';
+import 'package:calendar_app/data/feedback/feedback_service.dart';
+import 'package:calendar_app/data/update/app_update_service.dart';
 import 'package:calendar_app/data/google_cloud/google_calendar_api_client.dart';
 import 'package:calendar_app/data/google_cloud/google_lww_client.dart';
 import 'package:calendar_app/data/google_cloud/google_oauth_service.dart';
@@ -420,8 +423,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
-    expect(find.text('Google로 계속하기 (권장)'), findsOneWidget);
-    await tester.tap(find.text('Google로 계속하기 (권장)'));
+    expect(find.text('다음 단계로 →'), findsOneWidget);
+    await tester.tap(find.text('다음 단계로 →'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Google 계정 연결하기 (권장)'), findsOneWidget);
+    await tester.tap(find.text('나중에 연결하고 계속 →'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('ShareCal 시작하기'), findsOneWidget);
+    await tester.tap(find.text('ShareCal 시작하기'));
     await tester.pumpAndSettle();
 
     expect(find.text('오늘'), findsOneWidget);
@@ -1950,5 +1961,186 @@ void main() {
     expect(d2.condition, WeatherCondition.snow);
     expect(d2.isSnow, true);
     expect(d2.precipitationMm, 2.2);
+  });
+
+  test('100% free unlocked mode, all-features onboarding preset, and Tip Jar catalog work cleanly', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(appStateProvider.notifier);
+
+    // 1) 모든 기능이 기본 무료·무제한 활성화되어 있는지 검증
+    expect(container.read(appStateProvider).isPro, true);
+    final beforeUsed = container.read(appStateProvider).aiMonthlyUsed;
+    notifier.consumeAiUsage();
+    expect(container.read(appStateProvider).aiMonthlyUsed, beforeUsed);
+
+    // 2) 온보딩 '전체 기능 켜기(all)' 프리셋 적용 검증
+    notifier.applyOnboardingLifestylePreset('all');
+    final st = container.read(appStateProvider);
+    expect(st.enableTimetableTab, true);
+    expect(st.enableShiftTab, true);
+    expect(st.enableAnniversaryTab, true);
+    expect(st.enableTrackerTab, true);
+    expect(st.enableSharedCalendarsTab, true);
+    expect(st.enableShoppingList, true);
+    expect(st.enableVisitCounter, true);
+
+    // 3) Tip Jar $1/$2/$3/Custom 4종 카탈로그 및 GitHub Sponsors one-time URL 생성 검증
+    expect(TipJarService.tiers.length, 4);
+    expect(
+      TipJarService.buildLaunchUrlForTier(
+        TipJarService.tiers.first,
+        baseUrlOverride: 'https://github.com/sponsors/jayjung1230-dot',
+      ),
+      'https://github.com/sponsors/jayjung1230-dot?frequency=one-time&amount=1',
+    );
+    expect(
+      TipJarService.buildLaunchUrlForTier(
+        TipJarService.tiers.last,
+        baseUrlOverride: 'https://github.com/sponsors/jayjung1230-dot',
+      ),
+      'https://github.com/sponsors/jayjung1230-dot?frequency=one-time',
+    );
+    final res = await TipJarService.requestTipPurchase(TipJarService.tiers.first);
+    expect(res.completed, true);
+    expect(res.externalLaunchUrl?.contains('frequency=one-time'), true);
+  });
+
+  test('AppState.deduplicateVisibleEventsByLww resolves cross-source Google/EventKit overlaps by latest updatedAtMs', () {
+    final start = DateTime(2026, 12, 25, 14, 0);
+    final end = DateTime(2026, 12, 25, 15, 0);
+
+    // 1) 서로 다른 달력(ek_ vs gshared_)에서 동일 일정이 겹칠 때 최종 수정시간(updatedAtMs)이 더 최신인 항목 선택
+    final olderGoogle = CalendarEvent(
+      id: 'gcal_ev_1',
+      calendarId: 'gshared_100',
+      categoryId: 'cat_work',
+      title: '주간 팀 미팅',
+      isAllDay: false,
+      startAt: start,
+      endAt: end,
+      locationName: '구 회의실',
+      updatedAtMs: 1000000,
+    );
+    final newerEventKit = CalendarEvent(
+      id: 'ek_ev_1',
+      calendarId: 'ek_mac_google',
+      categoryId: 'cat_personal',
+      title: '주간 팀 미팅',
+      isAllDay: false,
+      startAt: start,
+      endAt: end,
+      locationName: '새 회의실 (맥에서 수정)',
+      updatedAtMs: 2000000,
+    );
+    final merged1 = AppState.deduplicateVisibleEventsByLww([olderGoogle, newerEventKit]);
+    expect(merged1.length, 1);
+    expect(merged1.first.id, 'ek_ev_1');
+    expect(merged1.first.locationName, '새 회의실 (맥에서 수정)');
+
+    // 2) 수정시간이 같으면(1초 이내) 메타데이터가 보존되는 비-EventKit 원본 우선
+    final sameTimeGoogle = olderGoogle.copyWith(updatedAtMs: 2000500, stickerId: 'star');
+    final merged2 = AppState.deduplicateVisibleEventsByLww([newerEventKit, sameTimeGoogle]);
+    expect(merged2.length, 1);
+    expect(merged2.first.id, 'gcal_ev_1');
+    expect(merged2.first.stickerId, 'star');
+
+    // 3) 동일 달력 내부의 의도적 중복 일정은 제거하지 않음
+    final sameCalA = CalendarEvent(
+      id: 'local_a',
+      calendarId: 'gshared_100',
+      categoryId: 'cat_work',
+      title: '주간 팀 미팅',
+      isAllDay: false,
+      startAt: start,
+      endAt: end,
+      updatedAtMs: 1000000,
+    );
+    final sameCalB = CalendarEvent(
+      id: 'local_b',
+      calendarId: 'gshared_100',
+      categoryId: 'cat_work',
+      title: '주간 팀 미팅',
+      isAllDay: false,
+      startAt: start,
+      endAt: end,
+      updatedAtMs: 1000000,
+    );
+    final merged3 = AppState.deduplicateVisibleEventsByLww([sameCalA, sameCalB]);
+    expect(merged3.length, 2);
+  });
+
+  test('AppUpdateService compares semantic/build versions and picks platform-matched GitHub Release assets', () {
+    expect(AppUpdateService.isNewerVersion('v1.0.1', '1.0.0'), true);
+    expect(AppUpdateService.isNewerVersion('1.10.0', '1.2.0'), true);
+    expect(AppUpdateService.isNewerVersion('v1.0.0', '1.0.0'), false);
+    expect(AppUpdateService.isNewerVersion('v0.9.9', '1.0.0'), false);
+    expect(AppUpdateService.isNewerVersion('v1.0.0+55', '1.0.0', currentBuild: 54), true);
+    expect(AppUpdateService.isNewerVersion('v1.0.0+54', '1.0.0', currentBuild: 54), false);
+
+    final mockAssets = [
+      {'name': 'ShareCal-Full-Android-universal.apk', 'browser_download_url': 'https://example.com/universal.apk'},
+      {'name': 'ShareCal-Full-Android-arm64.apk', 'browser_download_url': 'https://example.com/arm64.apk'},
+      {'name': 'ShareCal-macOS.dmg', 'browser_download_url': 'https://example.com/mac.dmg'},
+      {'name': 'ShareCal-Windows.exe', 'browser_download_url': 'https://example.com/win.exe'},
+    ];
+    expect(
+      AppUpdateService.selectPlatformAssetUrl(
+        assets: mockAssets,
+        platform: TargetPlatform.android,
+        fallbackHtmlUrl: 'https://example.com/release',
+      ),
+      'https://example.com/arm64.apk',
+    );
+    expect(
+      AppUpdateService.selectPlatformAssetUrl(
+        assets: mockAssets,
+        platform: TargetPlatform.macOS,
+        fallbackHtmlUrl: 'https://example.com/release',
+      ),
+      'https://example.com/mac.dmg',
+    );
+    expect(
+      AppUpdateService.selectPlatformAssetUrl(
+        assets: mockAssets,
+        platform: TargetPlatform.windows,
+        fallbackHtmlUrl: 'https://example.com/release',
+      ),
+      'https://example.com/win.exe',
+    );
+    expect(
+      AppUpdateService.selectPlatformAssetUrl(
+        assets: const [],
+        platform: TargetPlatform.iOS,
+        fallbackHtmlUrl: 'https://example.com/release',
+      ),
+      'https://example.com/release',
+    );
+  });
+
+  test('FeedbackService builds privacy-safe formatted feedback and GitHub Issue URLs', () {
+    final body = FeedbackService.buildFormattedBody(
+      category: FeedbackCategory.featureRequest,
+      message: '주간 달력에 메모도 같이 표시되면 좋겠어요.',
+      isKo: true,
+      platformOverride: TargetPlatform.macOS,
+    );
+    expect(body.contains('기능 제안'), true);
+    expect(body.contains('주간 달력에 메모도 같이 표시되면 좋겠어요.'), true);
+    expect(body.contains('macOS'), true);
+    expect(body.contains('ShareCal v1.0.0'), true);
+
+    final uri = FeedbackService.buildGithubIssueUri(
+      category: FeedbackCategory.bugReport,
+      title: '시간표 저장 오류',
+      message: '저장 버튼을 눌러도 반영되지 않아요.',
+      isKo: true,
+      platformOverride: TargetPlatform.android,
+    );
+    expect(uri.host, 'github.com');
+    expect(uri.path, '/jayjung1230-dot/ShareCal/issues/new');
+    expect(uri.queryParameters['labels'], 'bug');
+    expect(uri.queryParameters['title'], '[버그 제보] 시간표 저장 오류');
+    expect(uri.queryParameters['body']?.contains('Android'), true);
   });
 }

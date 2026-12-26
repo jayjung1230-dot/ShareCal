@@ -3,10 +3,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/swipe_to_delete.dart';
 import '../../data/local/app_state_controller.dart';
+import '../../data/update/app_update_service.dart';
 import '../../domain/calendar_engine/clipboard_schedule_detector.dart';
 import '../../features/ai_capture/quick_capture_confirm_sheet.dart';
 import '../../features/anniversary/anniversary_tab_view.dart';
@@ -58,11 +61,6 @@ class _UniversalShellState extends ConsumerState<UniversalShell>
 
   bool get _isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  bool get _isDesktopOS =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows);
-
   @override
   void initState() {
     super.initState();
@@ -78,6 +76,45 @@ class _UniversalShellState extends ConsumerState<UniversalShell>
         }
       });
     }
+    if (AppUpdateService.isSelfUpdateEnabled) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_checkDailyAppUpdateSilently());
+      });
+    }
+  }
+
+  Future<void> _checkDailyAppUpdateSilently() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final todayKey = '${now.year}-${now.month}-${now.day}';
+      if (prefs.getString('sharecal_last_update_check_ymd') == todayKey) return;
+      await prefs.setString('sharecal_last_update_check_ymd', todayKey);
+
+      final info = await AppUpdateService.checkForUpdate();
+      if (!mounted || !info.hasUpdate) return;
+      final l10n = AppL10n.of(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(
+            l10n.t(
+              'ShareCal 새 버전(${info.latestVersion})이 있습니다.',
+              'ShareCal ${info.latestVersion} is available.',
+            ),
+          ),
+          action: SnackBarAction(
+            label: l10n.t('다운로드', 'Download'),
+            onPressed: () {
+              final uri = Uri.tryParse(info.downloadUrl);
+              if (uri != null) {
+                unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
+              }
+            },
+          ),
+        ),
+      );
+    } catch (_) {}
   }
 
   @override
@@ -278,7 +315,6 @@ class _UniversalShellState extends ConsumerState<UniversalShell>
       },
     );
 
-    final showMobileFreeAd = !_isDesktopOS && !state.isPro;
     final tabs = <_ShellTab>[
       _ShellTab.calendar,
       _ShellTab.todo,
@@ -405,40 +441,6 @@ class _UniversalShellState extends ConsumerState<UniversalShell>
                               ],
                             ),
                           ),
-                          // 모바일 무료 버전에만 표시되는 얇은 미니 배너 (데스크탑은 무광고)
-                          if (showMobileFreeAd)
-                            Container(
-                              width: double.infinity,
-                              height: 44,
-                              padding: const EdgeInsets.symmetric(horizontal: 14),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-                                border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.withValues(alpha: 0.25),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: const Text('AD', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      l10n.t(
-                                        '모바일 무료 미니 배너  |  프로 구독 시 광고 제거 & AI 무제한',
-                                        'Mobile Free Banner  |  Upgrade to Pro for Ad-Free & Unlimited AI',
-                                      ),
-                                      style: const TextStyle(fontSize: 12),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
                         ],
                       ),
 
@@ -447,7 +449,7 @@ class _UniversalShellState extends ConsumerState<UniversalShell>
                         Positioned(
                           left: 0,
                           right: 0,
-                          bottom: showMobileFreeAd ? 58 : 18,
+                          bottom: 18,
                           child: Center(
                             child: Material(
                               color: const Color(0xFF1E293B),

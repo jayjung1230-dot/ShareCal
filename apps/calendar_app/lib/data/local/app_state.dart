@@ -11,12 +11,6 @@ import '../../domain/models/visit_counter_models.dart';
 import '../../domain/models/weather_models.dart';
 import '../google_cloud/google_oauth_service.dart';
 
-/// 테스트 배포 빌드 플래그 (--dart-define=TEST_UNLOCKED=true): 무광고 + Pro/AI 전체 기능 활성화
-const bool kTestUnlockedBuild = bool.fromEnvironment(
-  'TEST_UNLOCKED',
-  defaultValue: false,
-);
-
 enum CalendarViewMode { month, week, day, year }
 
 class PendingMoveItem {
@@ -212,8 +206,66 @@ class AppState {
       rangeStart: rangeStart,
       rangeEnd: rangeEnd,
     );
-    _visibleEventsCache[this] = expanded;
-    return expanded;
+    final deduplicated = deduplicateVisibleEventsByLww(expanded);
+    _visibleEventsCache[this] = deduplicated;
+    return deduplicated;
+  }
+
+  /// 서로 다른 달력 소스(컴퓨터 EventKit ek_ev_ vs Google API / ShareCal 로컬) 간 동일 일정이 겹칠 때
+  /// 최종 수정시간(updatedAtMs · Last-Write-Wins)이 더 최신인 1건만 남기는 안전망 중복 정리
+  static List<CalendarEvent> deduplicateVisibleEventsByLww(List<CalendarEvent> events) {
+    if (events.length <= 1) return events;
+    final winners = <String, CalendarEvent>{};
+    final result = <CalendarEvent>[];
+    final indexByKey = <String, int>{};
+
+    for (final ev in events) {
+      final normTitle = ev.title.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+      final timeSig = ev.isAllDay
+          ? 'allday|${ev.startAt.year}-${ev.startAt.month}-${ev.startAt.day}|${ev.endAt.year}-${ev.endAt.month}-${ev.endAt.day}'
+          : 'timed|${ev.startAt.year}-${ev.startAt.month}-${ev.startAt.day}T${ev.startAt.hour}:${ev.startAt.minute}|${ev.endAt.year}-${ev.endAt.month}-${ev.endAt.day}T${ev.endAt.hour}:${ev.endAt.minute}';
+      final key = '$normTitle|$timeSig';
+
+      final existing = winners[key];
+      if (existing == null) {
+        winners[key] = ev;
+        indexByKey[key] = result.length;
+        result.add(ev);
+        continue;
+      }
+
+      // 동일 달력 내부에 사용자가 의도적으로 만든 두 일정은 유지하고, 서로 다른 달력/소스 간 중복만 LWW 병합
+      final isCrossSourceDuplicate = existing.calendarId != ev.calendarId ||
+          (existing.id.startsWith('ek_ev_') != ev.id.startsWith('ek_ev_'));
+      if (!isCrossSourceDuplicate) {
+        result.add(ev);
+        continue;
+      }
+
+      final replaceExisting = _shouldPreferEventByLww(candidate: ev, current: existing);
+      if (replaceExisting) {
+        winners[key] = ev;
+        result[indexByKey[key]!] = ev;
+      }
+    }
+    return result;
+  }
+
+  static bool _shouldPreferEventByLww({
+    required CalendarEvent candidate,
+    required CalendarEvent current,
+  }) {
+    final diffMs = candidate.updatedAtMs - current.updatedAtMs;
+    if (diffMs.abs() > 1000) {
+      return diffMs > 0;
+    }
+    // 수정시간이 사실상 같으면(1초 이내) ShareCal/Google API 메타데이터(스티커·필수강조 등)가 보존되는 비-EventKit 항목 우선
+    final currentIsEk = current.id.startsWith('ek_ev_');
+    final candidateIsEk = candidate.id.startsWith('ek_ev_');
+    if (currentIsEk != candidateIsEk) {
+      return !candidateIsEk;
+    }
+    return candidate.updatedAtMs > current.updatedAtMs;
   }
 
   List<TodoItem> get visibleTodos {
@@ -288,6 +340,7 @@ class AppState {
     GoogleOAuthTokens? googleOAuthTokens,
     bool clearGoogleAccount = false,
     String? geminiApiKey,
+    bool clearGeminiApiKey = false,
     bool? isPro,
     int? aiMonthlyUsed,
     int? aiAdBonus,
@@ -349,7 +402,7 @@ class AppState {
       isGoogleLinked: clearGoogleAccount ? false : (isGoogleLinked ?? this.isGoogleLinked),
       googleEmail: clearGoogleAccount ? null : (googleEmail ?? this.googleEmail),
       googleOAuthTokens: clearGoogleAccount ? null : (googleOAuthTokens ?? this.googleOAuthTokens),
-      geminiApiKey: geminiApiKey ?? this.geminiApiKey,
+      geminiApiKey: clearGeminiApiKey ? null : (geminiApiKey ?? this.geminiApiKey),
       isPro: isPro ?? this.isPro,
       aiMonthlyUsed: aiMonthlyUsed ?? this.aiMonthlyUsed,
       aiAdBonus: aiAdBonus ?? this.aiAdBonus,

@@ -1,19 +1,19 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../core/adaptive_shell/adaptive_layout.dart';
 import '../../core/l10n/app_l10n.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/brand_logos.dart';
 import '../../core/widgets/swipe_to_delete.dart';
 import '../../data/local/app_state_controller.dart';
+import '../../data/update/app_update_service.dart';
 import '../../domain/models/project_tracker_models.dart';
 import '../../domain/models/weather_models.dart';
 import '../../platform_bridges/native_bridge/native_platform_bridge.dart';
 import 'anniversary_report_card.dart';
+import 'more_support_dialogs.dart';
 import 'visit_counter_report_card.dart';
 
 class MoreAndReportsView extends ConsumerWidget {
@@ -24,11 +24,6 @@ class MoreAndReportsView extends ConsumerWidget {
     'PRIVACY_POLICY_URL',
     defaultValue: '',
   );
-
-  bool get _isDesktop =>
-      !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows);
 
   /// 기기 OS 달력(accountEmail + 달력 이름)에서 이메일 주소를 빠짐없이 추출
   List<String> _extractDetectedEmails(AppState state) {
@@ -203,150 +198,6 @@ class MoreAndReportsView extends ConsumerWidget {
     } finally {
       manualEmailCtrl.dispose();
     }
-  }
-
-  void _showPrivacyPolicyDialog(BuildContext context) {
-    final l10n = AppL10n.of(context);
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          l10n.t('개인정보처리방침 및 이용약관', 'Privacy Policy & Terms'),
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        content: const SizedBox(
-          width: 460,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('1. 무서버(Zero-Server) 개인정보 보호 원칙', style: TextStyle(fontWeight: FontWeight.w700)),
-                SizedBox(height: 4),
-                Text(
-                  'ShareCal은 개발사가 운영하는 중앙 데이터베이스 서버에 사용자의 일정, 할 일, 연락처 정보를 저장하지 않습니다. 모든 데이터는 사용자의 기기 내부 저장소와 사용자 본인이 직접 승인한 개인 Google 클라우드(Google 캘린더 및 개인 Google Drive 앱 전용 공간)에만 보관됩니다.',
-                  style: TextStyle(fontSize: 13, height: 1.5),
-                ),
-                SizedBox(height: 12),
-                Text('2. 기기 권한 사용 목적', style: TextStyle(fontWeight: FontWeight.w700)),
-                SizedBox(height: 4),
-                Text(
-                  '• 달력 접근 권한(EventKit / CalendarContract): 기기 기본 달력의 일정을 앱 내에 통합 표시하고 새 일정을 기기 달력에 기록하기 위해서만 사용됩니다.\n'
-                  '• 연락처 접근 권한(CNContactStore / ContactsContract): 사용자가 일정이나 할 일을 문자메시지(SMS)로 공유할 때 수신자 전화번호를 선택하기 위해서만 사용되며 외부로 전송되지 않습니다.\n'
-                  '• 알림 권한(UNUserNotificationCenter / NotificationManager): 일정·할 일 마감 미리 알림 및 다회차 예약 공유 시각 알림을 기기에서 울리기 위해 사용되며, 완료·삭제 시 예약 알림은 즉시 취소됩니다.\n'
-                  '• 온디바이스 추천 분석: 반복 패턴 및 빈 시간 추천 일정은 100% 기기 내부에서만 계산되며 외부 서버로 전송되지 않습니다.',
-                  style: TextStyle(fontSize: 13, height: 1.5),
-                ),
-                SizedBox(height: 12),
-                Text('3. 데이터 삭제 및 초기화 권리', style: TextStyle(fontWeight: FontWeight.w700)),
-                SizedBox(height: 4),
-                Text(
-                  '사용자는 언제든지 [설정 > 모든 로컬 데이터 초기화 및 연동 해제] 버튼을 통해 앱 내 모든 기록과 연동 정보를 즉시 영구 삭제할 수 있습니다.',
-                  style: TextStyle(fontSize: 13, height: 1.5),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          if (privacyPolicyUrl.isNotEmpty)
-            OutlinedButton.icon(
-              onPressed: () async {
-                final uri = Uri.tryParse(privacyPolicyUrl);
-                if (uri != null) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              },
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: Text(l10n.t('웹에서 전문 보기', 'Open Web Policy')),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.t('확인', 'OK')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _openImportTextDialog(
-    BuildContext context, {
-    required String title,
-    required String hint,
-    required String buttonLabel,
-    required void Function(String text) onImport,
-  }) async {
-    final ctrl = TextEditingController();
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-          content: SizedBox(
-            width: 460,
-            child: TextField(
-              controller: ctrl,
-              maxLines: 8,
-              decoration: InputDecoration(hintText: hint),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('취소')),
-            FilledButton(
-              onPressed: () {
-                final raw = ctrl.text.trim();
-                if (raw.isEmpty) return;
-                Navigator.of(ctx).pop();
-                onImport(raw);
-              },
-              child: Text(buttonLabel),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      ctrl.dispose();
-    }
-  }
-
-  void _showStorePaywallDialog(BuildContext context, WidgetRef ref) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('ShareCal Pro 멤버십 안내', style: TextStyle(fontWeight: FontWeight.w700)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _isDesktop
-                  ? '• 데스크탑 버전은 무료 플랜에서도 광고 없이 쾌적하게 제공됩니다.\n• Pro 멤버십 구독 시: 마우스 드래그 & 단축키 AI 일정 추출 무제한, PDF 문서 첨부, 상단 메뉴바 전광판, 공동 달력 무제한 혜택이 모든 기기(모바일 포함)에 동시 적용됩니다.'
-                  : '• 모바일 Pro 멤버십 구독 시: 하단 배너 광고 완전 제거, 카톡·캡처·음성 AI 일정 추출 무제한, 공동 달력 및 일정 도장 무제한, 프리미엄 위젯이 활성화됩니다.',
-              style: const TextStyle(height: 1.5, fontSize: 13.5),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '※ App Store / Google Play 정식 스토어 상품 연동 준비 중입니다.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('스토어 구매 내역을 확인했습니다 (활성화된 이전 구독 없음).')),
-              );
-            },
-            child: const Text('구매 내역 복원 (Restore)'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('닫기'),
-          ),
-        ],
-      ),
-    );
   }
 
   @override
@@ -1244,38 +1095,95 @@ class MoreAndReportsView extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
 
-          // 5) 스토어 심사 규격 준수: Pro 멤버십 안내 & 구매 복원 + 개인정보처리방침 & 데이터 관리
+          // 5) 100% 무료·무광고 안내 & 개발자 응원하기(Tip Jar) + 초기 설정 마법사 + 개인정보처리방침 & 데이터 관리
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(l10n.t('멤버십 · 데이터 관리 · 약관', 'Membership · Data · Legal'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(l10n.t('응원 · 초기 설정 · 데이터 관리', 'Support · Setup · Data'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 8),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.workspace_premium_rounded, color: AppColors.primary),
-                    title: Text(
-                      kTestUnlockedBuild
-                          ? l10n.t('ShareCal 테스트 배포판 (무광고 · 전체 기능 활성화)', 'ShareCal Test Build (Ad-Free · All Features Unlocked)')
-                          : (_isDesktop
-                              ? l10n.t('ShareCal Pro (데스크탑 기본 무광고)', 'ShareCal Pro (Ad-Free Desktop)')
-                              : l10n.t('ShareCal Pro 멤버십 & 구매 복원', 'ShareCal Pro & Restore Purchases')),
-                    ),
+                    leading: const Icon(Icons.local_cafe_outlined, color: AppColors.primary),
+                    title: Text(l10n.t('개발자 응원하기 (Tip Jar)', 'Support the Developer (Tip Jar)')),
                     subtitle: Text(
-                      kTestUnlockedBuild || state.isPro
-                          ? l10n.t('광고 없음 · AI 추출 및 모든 프리미엄 기능 활성화됨', 'Ad-free · Unlimited AI extraction & all features active')
-                          : l10n.t('이번 달 무료 AI 추출 ${state.aiRemainingFree}회 남음', '${state.aiRemainingFree} free AI extractions left this month'),
+                      l10n.t(
+                        '모든 기능 100% 무료·무광고 · 커피 한 잔으로 앱 유지를 응원해 주세요',
+                        '100% free & ad-free · Optional tip to support ongoing updates',
+                      ),
                     ),
-                    trailing: kTestUnlockedBuild
-                        ? const Chip(
-                            label: Text('TEST PRO', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    trailing: FilledButton.tonal(
+                      style: AppButtonStyles.toolbarFilled,
+                      onPressed: () => showMoreTipJarDialog(context),
+                      child: Text(l10n.t('응원하기', 'Tip Jar')),
+                    ),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.rate_review_outlined, color: AppColors.primary),
+                    title: Text(l10n.t('피드백 보내기 (기능 제안 · 버그 제보)', 'Send Feedback & Ideas')),
+                    subtitle: Text(
+                      l10n.t(
+                        '개선 아이디어나 불편한 점을 개발자에게 직접 전달해 주세요',
+                        'Share feature ideas, UX suggestions, or bugs directly',
+                      ),
+                    ),
+                    trailing: FilledButton.tonal(
+                      style: AppButtonStyles.toolbarFilled,
+                      onPressed: () => showMoreFeedbackDialog(context),
+                      child: Text(l10n.t('의견 보내기', 'Feedback')),
+                    ),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.tune_rounded, color: AppColors.primary),
+                    title: Text(l10n.t('초기 설정 마법사 다시 열기', 'Reopen Setup Wizard')),
+                    subtitle: Text(
+                      l10n.t(
+                        '생활 패턴 프리셋 · Google 연동 · 편의 기능을 3단계로 한 번에 설정',
+                        '3-step lifestyle, Google sync & preference setup',
+                      ),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: notifier.reopenOnboardingWizard,
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.vpn_key_outlined, color: AppColors.primary),
+                    title: Text(l10n.t('선택 무료 API 키 설정 (NEIS · Gemini)', 'Optional Free API Keys (NEIS · Gemini)')),
+                    subtitle: Text(
+                      (state.geminiApiKey != null && state.geminiApiKey!.isNotEmpty)
+                          ? l10n.t('Gemini 키 저장됨 · 기기 보안 저장소에 안전 보관', 'Gemini key saved securely on device')
+                          : l10n.t('학교 시간표(NEIS) · 고급 AI(Gemini) 개인 무료 키 관리', 'Manage personal free NEIS / Gemini keys'),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => showMoreOptionalApiKeysDialog(context, ref),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.system_update_alt_rounded, color: AppColors.primary),
+                    title: Text(l10n.t('앱 버전 및 업데이트 확인', 'App Version & Updates')),
+                    subtitle: Text(
+                      AppUpdateService.isSelfUpdateEnabled
+                          ? l10n.t(
+                              'ShareCal ${AppUpdateService.currentVersionDisplay} · GitHub Releases 자동 확인',
+                              'ShareCal ${AppUpdateService.currentVersionDisplay} · GitHub Releases',
+                            )
+                          : 'ShareCal ${AppUpdateService.currentVersionDisplay}',
+                    ),
+                    trailing: AppUpdateService.isSelfUpdateEnabled
+                        ? FilledButton.tonal(
+                            style: AppButtonStyles.toolbarFilled,
+                            onPressed: () => checkAndShowAppUpdateDialog(context),
+                            child: Text(l10n.t('업데이트 확인', 'Check Update')),
                           )
-                        : FilledButton.tonal(
-                            onPressed: () => _showStorePaywallDialog(context, ref),
-                            child: Text(l10n.t('멤버십 / 복원', 'Pro / Restore')),
-                          ),
+                        : null,
                   ),
                   const Divider(),
                   ListTile(
@@ -1284,7 +1192,7 @@ class MoreAndReportsView extends ConsumerWidget {
                     title: Text(l10n.t('개인정보처리방침 및 이용약관', 'Privacy Policy & Terms')),
                     subtitle: Text(l10n.t('무서버 개인정보 미보관 원칙 · 달력/연락처 권한 안내', 'Zero-server privacy · Calendar & Contacts permissions')),
                     trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _showPrivacyPolicyDialog(context),
+                    onTap: () => showMorePrivacyPolicyDialog(context, privacyPolicyUrl: privacyPolicyUrl),
                   ),
                   const Divider(),
                   ExpansionTile(
@@ -1323,7 +1231,7 @@ class MoreAndReportsView extends ConsumerWidget {
                         label: Text(l10n.t('.ics 일정 내보내기', 'Export .ics')),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => _openImportTextDialog(
+                        onPressed: () => openMoreImportTextDialog(
                           context,
                           title: l10n.t('.ics 일정 가져오기', 'Import .ics Events'),
                           hint: 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:...\nEND:VEVENT\nEND:VCALENDAR',
@@ -1359,7 +1267,7 @@ class MoreAndReportsView extends ConsumerWidget {
                         label: Text(l10n.t('전체 JSON 백업', 'Export JSON Backup')),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () => _openImportTextDialog(
+                        onPressed: () => openMoreImportTextDialog(
                           context,
                           title: l10n.t('전체 JSON 백업 복원', 'Restore JSON Backup'),
                           hint: l10n.t('백업한 ShareCal JSON 텍스트를 붙여넣으세요.', 'Paste ShareCal backup JSON here.'),

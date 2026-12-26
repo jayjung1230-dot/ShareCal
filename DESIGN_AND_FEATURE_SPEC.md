@@ -1,6 +1,6 @@
 # ShareCal — 디자인 룰 & 구조별 기능 정의서 (Design Rules & Feature Spec)
 
-> **문서 버전**: v3.9 (2026-12-20 기준: **MET Norway 제로 서버 달력 날씨** — 기본 OFF · 현재 위치 자동/도시 직접 선택 · 월간 셀 배경 워시 & 주간 우측·일간 상세 날씨 · 표시 항목 커스텀 · Android Keystore AES-256-GCM 보안 강화 & `Expando` 캐싱 최적화 · 75개 파일 41개 테스트 0-위반)  
+> **문서 버전**: v4.0 (2026-12-25 기준: **100% 무료·무광고 전환 + 3단계 첫 실행 설정 마법사 + 스토어 준수 개발자 응원하기(Tip Jar)** — `isPro` 잠금 & 모바일 `AD` 배너 전면 제거 · '전체 기능 켜기' 5종 프리셋 · Google 원탭 연동 · 날씨/방문/쇼핑/음력 & 선택 무료 API 키(NEIS/Gemini) OS 보안 저장 · 소모성 IAP 3종 Tip Jar · 76개 파일 42개 테스트 0-위반)  
 > **대상 앱**: **ShareCal** (`공유하는 우리들의 달력 ShareCal`, Flutter Universal App)  
 > **지원 플랫폼**: iPhone / iPad (iOS 16+), Android 스마트폰 / 태블릿 / 폴더블 (API 30+), macOS (26+), Windows  
 > **관련 문서**: [PRD.md](./PRD.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [모듈별 설계서](./docs/modules/01_calendar_and_todo.md) · [개인정보처리방침](./docs/privacy-policy.html) · [고객 지원](./docs/support.html)
@@ -225,13 +225,17 @@ apps/calendar_app/
 │   │                               # ics_and_backup_service(Schema v4), reverse_planner_engine, clipboard_schedule_detector,
 │   │                               # weekly_summary_card_engine(3단계 스코프·타임라인), year_overview_engine
 │   ├── data/
+│   │   ├── billing/                # tip_jar_service.dart (직접 배포 외부 후원 링크 + 스토어 소모성 IAP 3종 겸용)
+│   │   ├── feedback/               # feedback_service.dart (무서버 피드백 전달 · GitHub Issues / 설문 폼 / 이메일 / 복사)
+│   │   ├── update/                 # app_update_service.dart (GitHub Releases 자동 업데이트 확인 · 스토어 빌드 시 자동 비활성화)
 │   │   ├── local/                  # app_state.dart, app_state_persistence.dart, sample_data_factory.dart,
-│   │   │                           # app_state_controller.dart + 5 mixin parts (sync, timetable, tracker, lifestyle, shift)
+│   │   │                           # app_state_controller.dart + 7 mixin parts (sync, timetable, tracker, lifestyle, shift, weather, shared)
 │   │   ├── google_cloud/           # google_oauth_service.dart, google_calendar_api_client.dart(양방향 공동 달력 동기화),
 │   │   │                           # google_tasks_api_client.dart, google_lww_client.dart
-│   │   └── neis/                   # neis_timetable_client.dart
+│   │   ├── neis/                   # neis_timetable_client.dart
+│   │   └── weather/                # met_norway_client.dart (MET Norway CC BY 4.0 · 3시간 캐시)
 │   ├── features/
-│   │   ├── onboarding/             # onboarding_screen.dart (4종 라이프스타일 프리셋)
+│   │   ├── onboarding/             # onboarding_screen.dart (3단계 첫 실행 설정 마법사 · 5종 프리셋 · Google 연동 · 편의 기능/API 키)
 │   │   ├── calendar/               # month_calendar_view.dart(고정 앵커 헤더), calendar_timeline_views.dart,
 │   │   │                           # year_overview_view.dart, visit_counter_strip.dart, event_editor_dialog.dart, calendar_context_menu.dart
 │   │   ├── anniversary/            # anniversary_tab_view.dart
@@ -243,7 +247,7 @@ apps/calendar_app/
 │   │   ├── search/                 # universal_search_dialog.dart
 │   │   ├── ai_capture/             # ai_extractor_service.dart, quick_capture_confirm_sheet.dart
 │   │   ├── share_and_maps/         # smart_share_sheet.dart, weekly_summary_card_dialog.dart, visit_counter_share_dialog.dart, anniversary_share_dialog.dart, map_selector_dialog.dart
-│   │   └── settings/               # more_and_reports_view.dart, visit_counter_report_card.dart, anniversary_report_card.dart
+│   │   └── settings/               # more_and_reports_view.dart, more_support_dialogs.dart, visit_counter_report_card.dart, anniversary_report_card.dart
 │   └── platform_bridges/           # native_platform_bridge.dart, device_contacts_bridge.dart
-└── test/                           # widget_test.dart + ui_overflow_test.dart = 총 40개 테스트 (72개 파일 · 0 위반)
+└── test/                           # widget_test.dart + ui_overflow_test.dart = 총 45개 테스트 (81개 파일 · 0 위반)
 ```

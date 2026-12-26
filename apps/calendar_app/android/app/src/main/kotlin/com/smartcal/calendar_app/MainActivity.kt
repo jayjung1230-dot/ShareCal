@@ -761,7 +761,8 @@ class MainActivity : FlutterActivity() {
     /// 안드로이드 기기 기본 달력(CalendarContract)에 새 일정 및 미리 알림 역저장
     private fun writeDeviceCalendarEvent(args: Map<*, *>): Boolean {
         try {
-            val targetCalId = findPrimaryWritableCalendarId() ?: return false
+            val requestedCalId = args["rawCalendarId"]?.toString()?.toLongOrNull()
+            val targetCalId = requestedCalId ?: findPrimaryWritableCalendarId() ?: return false
             val title = args["title"]?.toString()?.takeIf { it.isNotBlank() } ?: "(제목 없음)"
             val isAllDay = args["isAllDay"] as? Boolean ?: false
             val startAtMs = (args["startAtMs"] as? Number)?.toLong() ?: System.currentTimeMillis()

@@ -17,9 +17,20 @@ mixin _AppStateShiftMixin on _AppStateBase {
     _saveToDisk();
   }
 
-  /// 첫 실행 온보딩 라이프스타일 1탭 프리셋 적용 ('personal' | 'shift' | 'studentParent' | 'familyAnniversary')
+  /// 첫 실행 온보딩 라이프스타일 1탭 프리셋 적용 ('personal' | 'shift' | 'studentParent' | 'familyAnniversary' | 'all')
   void applyOnboardingLifestylePreset(String presetKey) {
     switch (presetKey) {
+      case 'all':
+        state = state.copyWith(
+          enableTimetableTab: true,
+          enableShiftTab: true,
+          enableAnniversaryTab: true,
+          enableTrackerTab: true,
+          enableSharedCalendarsTab: true,
+          enableShoppingList: true,
+          enableVisitCounter: true,
+        );
+        break;
       case 'shift':
         state = state.copyWith(
           enableShiftTab: true,

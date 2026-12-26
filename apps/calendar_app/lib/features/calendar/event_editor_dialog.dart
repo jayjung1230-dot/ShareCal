@@ -370,8 +370,10 @@ class _EditorSheetState extends ConsumerState<_EditorSheet> {
                 if (widget.startWithAiInput)
                   Chip(
                     label: Text(
-                      state.isPro ? 'Pro AI 무제한' : '무료 AI ${state.aiRemainingFree}회 남음',
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                      (state.geminiApiKey != null && state.geminiApiKey!.isNotEmpty)
+                          ? l10n.t('Gemini 연동됨', 'Gemini Active')
+                          : l10n.t('무료 AI 추출', 'Free AI Parse'),
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                     backgroundColor: AppColors.primarySoft,
                   ),

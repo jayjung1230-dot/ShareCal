@@ -79,7 +79,7 @@ class AppStatePersistence {
         isGoogleLinked: map['isGoogleLinked'] as bool? ?? fallbackState.isGoogleLinked,
         googleEmail: savedTokens?.email ?? map['googleEmail'] as String?,
         googleOAuthTokens: savedTokens,
-        isPro: kTestUnlockedBuild || (map['isPro'] as bool? ?? fallbackState.isPro),
+        isPro: true,
         aiMonthlyUsed: map['aiMonthlyUsed'] as int? ?? fallbackState.aiMonthlyUsed,
         aiAdBonus: map['aiAdBonus'] as int? ?? fallbackState.aiAdBonus,
         themeMode: ThemeMode.values.firstWhere(

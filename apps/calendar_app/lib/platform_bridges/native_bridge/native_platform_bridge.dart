@@ -152,6 +152,7 @@ class NativePlatformBridge {
         final isAllDay = item['isAllDay'] == true;
         final startMs = (item['startAtMs'] as num?)?.toInt() ?? nowMs;
         final endMs = (item['endAtMs'] as num?)?.toInt() ?? (startMs + 3600000);
+        final updatedMs = (item['updatedAtMs'] as num?)?.toInt() ?? startMs;
         final loc = item['location']?.toString();
         final cleanedNotes = HtmlDescriptionCleaner.clean(item['notes']?.toString());
         if (id.isEmpty || calId.isEmpty) continue;
@@ -167,7 +168,7 @@ class NativePlatformBridge {
             endAt: DateTime.fromMillisecondsSinceEpoch(endMs),
             locationName: (loc != null && loc.isNotEmpty) ? loc : null,
             description: cleanedNotes.isNotEmpty ? cleanedNotes : null,
-            updatedAtMs: nowMs,
+            updatedAtMs: updatedMs,
           ),
         );
       }
@@ -178,10 +179,14 @@ class NativePlatformBridge {
     }
   }
 
-  /// 기기 기본 달력에 새 일정 실제 저장 (미리 알림 EKAlarm / CalendarContract.Reminders 포함)
+  /// 기기 기본 달력에 새 일정 실제 저장 (미리 알림 EKAlarm / CalendarContract.Reminders + 대상 달력 ID 포함)
   static Future<bool> createDeviceEvent(CalendarEvent event) async {
     try {
+      final rawCalId = event.calendarId.startsWith('ek_')
+          ? event.calendarId.substring(3)
+          : '';
       final res = await _channel.invokeMethod<bool>('createDeviceEvent', {
+        'rawCalendarId': rawCalId,
         'title': event.title,
         'isAllDay': event.isAllDay,
         'startAtMs': event.startAt.millisecondsSinceEpoch,

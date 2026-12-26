@@ -258,8 +258,10 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
         calList.append([
           "id": "ek_\(cal.calendarIdentifier)",
           "rawId": cal.calendarIdentifier,
+          "rawTitle": cal.title,
           "name": "\(cal.title) (\(cal.source.title))",
           "sourceTitle": cal.source.title,
+          "isSubscribed": cal.type == .subscription || cal.type == .birthday,
         ])
       }
 
@@ -274,6 +276,8 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       for ev in ekEvents {
         let startMs = Int(ev.startDate.timeIntervalSince1970 * 1000)
         let endMs = Int(ev.endDate.timeIntervalSince1970 * 1000)
+        let modDate: Date = ev.lastModifiedDate ?? ev.creationDate ?? ev.startDate ?? Date()
+        let updatedMs = Int(modDate.timeIntervalSince1970 * 1000)
         let uniqueId = "ek_ev_\(ev.eventIdentifier ?? UUID().uuidString)_\(startMs)"
         if !seenIds.insert(uniqueId).inserted { continue }
         evList.append([
@@ -283,6 +287,7 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
           "isAllDay": ev.isAllDay,
           "startAtMs": startMs,
           "endAtMs": endMs,
+          "updatedAtMs": updatedMs,
           "location": ev.location ?? "",
           "notes": ev.notes ?? "",
         ])
@@ -313,7 +318,13 @@ class MainFlutterWindow: NSWindow, UNUserNotificationCenterDelegate {
       ev.endDate = Date(timeIntervalSince1970: Double(endMs) / 1000.0)
       ev.location = args["location"] as? String
       ev.notes = args["notes"] as? String
-      ev.calendar = eventStore.defaultCalendarForNewEvents
+      if let rawCalId = args["rawCalendarId"] as? String,
+         !rawCalId.isEmpty,
+         let targetCal = eventStore.calendar(withIdentifier: rawCalId) {
+        ev.calendar = targetCal
+      } else {
+        ev.calendar = eventStore.defaultCalendarForNewEvents
+      }
       if let reminderMins = args["reminderMinutes"] as? [Int] {
         for m in reminderMins {
           ev.addAlarm(EKAlarm(relativeOffset: TimeInterval(-m * 60)))

@@ -51,7 +51,7 @@ class NeisTimetableClient {
       'SCHUL_NM': cleanedName,
     });
 
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final req = await client.getUrl(uri);
       final resp = await req.close();
@@ -108,7 +108,7 @@ class NeisTimetableClient {
       'TI_TO_YMD': fmt(friday),
     });
 
-    final client = HttpClient();
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
       final req = await client.getUrl(uri);
       final resp = await req.close();

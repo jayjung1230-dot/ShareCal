@@ -34,6 +34,8 @@ part 'app_state_controller_timetable.dart';
 part 'app_state_controller_tracker.dart';
 part 'app_state_controller_lifestyle.dart';
 part 'app_state_controller_shift.dart';
+part 'app_state_controller_weather.dart';
+part 'app_state_controller_shared.dart';
 
 class _NativeReminderGateway implements ReminderNotificationGateway {
   const _NativeReminderGateway();
@@ -62,6 +64,8 @@ class _NativeReminderGateway implements ReminderNotificationGateway {
 abstract class _AppStateBase extends StateNotifier<AppState> {
   static const _storageKey = 'smartcal_universal_v2_state';
   static const _secureOAuthKey = 'google_oauth_tokens';
+  static const _secureGeminiKey = 'gemini_api_key';
+  static const _secureNeisKey = 'neis_api_key';
   final _uuid = const Uuid();
   bool _isSyncing = false;
   DateTime? _lastSyncCompletedAt;
@@ -78,7 +82,9 @@ class AppStateNotifier extends _AppStateBase
         _AppStateTimetableMixin,
         _AppStateTrackerMixin,
         _AppStateLifestyleMixin,
-        _AppStateShiftMixin {
+        _AppStateShiftMixin,
+        _AppStateWeatherMixin,
+        _AppStateSharedCalendarsMixin {
   Timer? _autoSyncTimer;
 
   AppStateNotifier() : super(_buildCleanInitialState()) {
@@ -166,7 +172,7 @@ class AppStateNotifier extends _AppStateBase
     return AppState(
       onboardingDone: false,
       isGoogleLinked: false,
-      isPro: kTestUnlockedBuild,
+      isPro: true,
       aiMonthlyUsed: 0,
       aiAdBonus: 0,
       themeMode: ThemeMode.system,
@@ -291,6 +297,8 @@ class AppStateNotifier extends _AppStateBase
   Future<void> resetAllLocalData() async {
     await NativePlatformBridge.cancelAllNotifications();
     await NativePlatformBridge.deleteSecureValue(_AppStateBase._secureOAuthKey);
+    await NativePlatformBridge.deleteSecureValue(_AppStateBase._secureGeminiKey);
+    await NativePlatformBridge.deleteSecureValue(_AppStateBase._secureNeisKey);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_AppStateBase._storageKey);
     state = _buildCleanInitialState();
@@ -300,6 +308,7 @@ class AppStateNotifier extends _AppStateBase
     try {
       GoogleOAuthTokens? savedTokens;
       final secureRaw = await NativePlatformBridge.readSecureValue(_AppStateBase._secureOAuthKey);
+      final savedGeminiKey = await NativePlatformBridge.readSecureValue(_AppStateBase._secureGeminiKey);
       if (!mounted) return;
       if (secureRaw != null && secureRaw.isNotEmpty) {
         try {
@@ -311,65 +320,19 @@ class AppStateNotifier extends _AppStateBase
         fallbackState: state,
         savedTokens: savedTokens,
       );
-      if (!mounted || loaded == null) return;
-      state = loaded;
-      if (loaded.weatherSettings.enabled) {
-        unawaited(refreshWeatherForecast());
+      if (!mounted) return;
+      if (loaded != null) {
+        final trimmedGemini = savedGeminiKey?.trim();
+        state = (trimmedGemini != null && trimmedGemini.isNotEmpty)
+            ? loaded.copyWith(geminiApiKey: trimmedGemini)
+            : loaded;
+        if (loaded.weatherSettings.enabled) {
+          unawaited(refreshWeatherForecast());
+        }
+      } else if (savedGeminiKey != null && savedGeminiKey.trim().isNotEmpty) {
+        state = state.copyWith(geminiApiKey: savedGeminiKey.trim());
       }
     } catch (_) {}
-  }
-
-  /// 달력 날씨 표시 설정 변경 (기본값 OFF · 현재 위치 자동 / 도시 직접 선택 · 표시 항목 커스텀)
-  Future<void> updateWeatherSettings(WeatherDisplaySettings next) async {
-    final prev = state.weatherSettings;
-    final locationChanged = prev.cityId != next.cityId ||
-        prev.useCurrentLocation != next.useCurrentLocation ||
-        (!prev.enabled && next.enabled);
-    state = state.copyWith(
-      weatherSettings: next,
-      clearWeatherStatusNote: !next.enabled,
-    );
-    _saveToDisk(skipAutoSync: true);
-    if (next.enabled && (locationChanged || state.weatherByDate.isEmpty)) {
-      await refreshWeatherForecast(force: locationChanged);
-    }
-  }
-
-  /// MET Norway (api.met.no) 일별 예보 갱신 (현재 위치 권한 거부/미지원 시 선택 도시로 자동 폴백)
-  Future<void> refreshWeatherForecast({bool force = false}) async {
-    if (!mounted || !state.weatherSettings.enabled) return;
-    final cfg = state.weatherSettings;
-    final preset = findWeatherCityPreset(cfg.cityId);
-    double lat = preset.lat;
-    double lon = preset.lon;
-    String label = preset.nameKo;
-    String? fallbackNote;
-
-    if (cfg.useCurrentLocation) {
-      final loc = await NativePlatformBridge.getCoarseLocation();
-      if (!mounted) return;
-      if (loc != null) {
-        lat = loc.lat;
-        lon = loc.lon;
-        label = '현재 위치';
-      } else {
-        fallbackNote = '위치 권한이 없어 ${preset.nameKo} 기준으로 표시합니다.';
-      }
-    }
-
-    final outcome = await MetNorwayWeatherClient.fetchForecast(
-      lat: lat,
-      lon: lon,
-      locationLabel: label,
-      forceRefresh: force,
-    );
-    if (!mounted) return;
-    state = state.copyWith(
-      weatherByDate: outcome.forecasts.isNotEmpty ? outcome.forecasts : state.weatherByDate,
-      weatherLocationLabel: outcome.locationLabel,
-      weatherStatusNote: outcome.errorMessage ?? fallbackNote,
-      clearWeatherStatusNote: outcome.errorMessage == null && fallbackNote == null,
-    );
   }
 
   @override
@@ -385,83 +348,6 @@ class AppStateNotifier extends _AppStateBase
     if (!skipAutoSync) {
       _scheduleAutoGoogleSync();
     }
-  }
-
-  /// 매일 아침 브리핑 요약 본문 생성 (일정 · 마감 할 일 · 시간표 준비물 · 프로젝트 D-Day)
-  String buildMorningBriefingBody({DateTime? referenceDate}) {
-    final now = referenceDate ?? DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final todayEvents = state.visibleEvents
-        .where((e) => !e.isCancelled && !e.startDateOnly.isAfter(today) && !e.endDateOnly.isBefore(today))
-        .length;
-    final dueTodos = state.calendarVisibleTodos
-        .where((t) => !t.isCompleted && !t.dueDateOnly.isAfter(today))
-        .length;
-
-    final parts = <String>['오늘 일정 $todayEvents건 · 마감 할 일 $dueTodos건'];
-
-    if (state.enableTimetableTab && state.activeTimetables.isNotEmpty) {
-      final supplies = <String>[];
-      for (final tt in state.activeTimetables) {
-        for (final e in tt.entries) {
-          if (e.weekday == today.weekday && (e.suppliesNote ?? '').isNotEmpty) {
-            supplies.add(e.suppliesNote!);
-          }
-        }
-      }
-      if (supplies.isNotEmpty) {
-        parts.add('준비물: ${supplies.take(2).join(', ')}');
-      }
-    }
-
-    if (state.enableTrackerTab) {
-      final activeProjs = state.trackerProjects.where((p) => !p.isArchived).toList();
-      if (activeProjs.isNotEmpty) {
-        final top = activeProjs.first;
-        parts.add('${top.title} ${top.dDayLabel(referenceDate: today)}');
-      }
-    }
-
-    return parts.join(' · ');
-  }
-
-  Future<bool> scheduleMorningBriefingNotification({bool testImmediately = false}) async {
-    await NativePlatformBridge.cancelNotificationsByPrefix('briefing_');
-    if (!testImmediately && !state.enableMorningBriefing) return false;
-
-    final body = buildMorningBriefingBody();
-    double delaySec = 1.5;
-    if (!testImmediately) {
-      final hm = state.morningBriefingTime.split(':');
-      final hour = int.tryParse(hm.isNotEmpty ? hm[0] : '8') ?? 8;
-      final minute = int.tryParse(hm.length > 1 ? hm[1] : '0') ?? 0;
-      final now = DateTime.now();
-      var nextTrigger = DateTime(now.year, now.month, now.day, hour, minute);
-      if (!nextTrigger.isAfter(now)) {
-        nextTrigger = nextTrigger.add(const Duration(days: 1));
-      }
-      delaySec = nextTrigger.difference(now).inSeconds.toDouble().clamp(5.0, 86400.0);
-    }
-
-    return NativePlatformBridge.scheduleLocalNotification(
-      id: 'briefing_daily',
-      title: 'ShareCal 오늘의 브리핑 (${state.morningBriefingTime})',
-      body: body,
-      delaySeconds: delaySec,
-    );
-  }
-
-  void setEnableMorningBriefing(bool value) {
-    state = state.copyWith(enableMorningBriefing: value);
-    _saveToDisk();
-    if (!value) {
-      NativePlatformBridge.cancelNotificationsByPrefix('briefing_');
-    }
-  }
-
-  void setMorningBriefingTime(String hhmm) {
-    state = state.copyWith(morningBriefingTime: hhmm);
-    _saveToDisk();
   }
 
   /// 사회 초년생용 고정 지출 · 구독 리마인더(매월 반복 할 일) 1탭 추가
@@ -494,92 +380,6 @@ class AppStateNotifier extends _AppStateBase
         reminders: const ['하루 전 09:00', '당일 09:00'],
         updatedAtMs: now.millisecondsSinceEpoch,
       ),
-    );
-  }
-
-  void _pushHomeWidgetSnapshot() {
-    if (!mounted) return;
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final todayEvents = state.visibleEvents
-        .where((e) => !e.isCancelled && !e.startDateOnly.isAfter(today) && !e.endDateOnly.isBefore(today))
-        .toList();
-    final activeTodos = state.calendarVisibleTodos
-        .where((t) => !t.isCompleted && !t.dueDateOnly.isAfter(today))
-        .toList();
-    final lines = <String>[
-      ...todayEvents.take(4).map((e) {
-        final t = e.isAllDay
-            ? '종일'
-            : '${e.startAt.hour.toString().padLeft(2, '0')}:${e.startAt.minute.toString().padLeft(2, '0')}';
-        return '📅 [$t] ${e.title}';
-      }),
-      ...activeTodos.take(3).map((t) => '☑ ${t.title}'),
-    ];
-
-    // 다가오는 기념일 · D-Day TOP 3 계산 (음력/연간 반복 포함)
-    final ddayCandidates = <({int dDay, String label})>[];
-    for (final ev in state.events) {
-      if (ev.isDeleted || ev.isCancelled) continue;
-      if (!ev.showDday && ev.anniversaryKind == null) continue;
-      DateTime targetDate = ev.startDateOnly;
-      if (ev.isLunar || (ev.rrule != null && ev.rrule!.isNotEmpty)) {
-        final expanded = CalendarLayoutEngine.expandRecurringEventsForRange(
-          events: [ev],
-          rangeStart: today,
-          rangeEnd: today.add(const Duration(days: 380)),
-        );
-        final future = expanded
-            .map((e) => e.startDateOnly)
-            .where((d) => !d.isBefore(today))
-            .toList()
-          ..sort();
-        if (future.isNotEmpty) targetDate = future.first;
-      } else if (ev.anniversaryKind != null) {
-        final base = ev.anniversaryOriginDate ?? ev.startDateOnly;
-        final thisYear = DateTime(today.year, base.month, base.day);
-        targetDate = !thisYear.isBefore(today)
-            ? thisYear
-            : DateTime(today.year + 1, base.month, base.day);
-      }
-      final diff = targetDate.difference(today).inDays;
-      if (diff < 0) continue;
-      final dTag = diff == 0 ? 'D-DAY' : 'D-$diff';
-      final emoji = ev.anniversaryKind?.emoji ?? '📌';
-      final milestone = ev.anniversaryOriginDate != null
-          ? AnniversaryMilestoneCalc.formatMilestoneBadgeKo(ev.anniversaryOriginDate, targetDate)
-          : null;
-      final suffix = milestone != null ? ' ($milestone)' : (ev.isLunar ? ' (음력)' : '');
-      ddayCandidates.add((dDay: diff, label: '$emoji $dTag · ${ev.title}$suffix'));
-    }
-    ddayCandidates.sort((a, b) => a.dDay.compareTo(b.dDay));
-    final ddayLines = ddayCandidates.take(3).map((e) => e.label).toList();
-
-    // 오늘 근무표 요약 (등록 시)
-    final todayKey = ShiftLaborEngine.formatDateKey(today);
-    final todayShift = state.visibleShiftAssignments
-        .where((a) => a.dateKey == todayKey)
-        .firstOrNull;
-    String todayShiftLabel = '';
-    if (todayShift != null) {
-      if (todayShift.isOff) {
-        todayShiftLabel = '🩺 오늘 근무: [${todayShift.code}] ${todayShift.label}';
-      } else {
-        String hm(int m) {
-          final c = m.clamp(0, 1439);
-          return '${(c ~/ 60).toString().padLeft(2, '0')}:${(c % 60).toString().padLeft(2, '0')}';
-        }
-        todayShiftLabel =
-            '🩺 오늘 근무: [${todayShift.code}] ${todayShift.label} (${hm(todayShift.startMinutes)}~${hm(todayShift.endMinutes)})';
-      }
-    }
-
-    NativePlatformBridge.updateHomeWidgetSnapshot(
-      title: 'ShareCal · ${today.month}/${today.day}',
-      summary: '오늘 일정 ${todayEvents.length}건 · 할 일 ${activeTodos.length}건',
-      lines: lines.isEmpty ? const ['오늘 예정된 일정과 할 일이 없습니다.'] : lines,
-      ddayLines: ddayLines,
-      todayShiftLabel: todayShiftLabel,
     );
   }
 
@@ -770,9 +570,17 @@ class AppStateNotifier extends _AppStateBase
     );
     _saveToDisk();
 
-    // 기기 기본 달력 선택 시 실제 EventKit/CalendarContract에도 저장
-    if (event.calendarId.startsWith('ek_')) {
-      NativePlatformBridge.createDeviceEvent(updated);
+    // 기기 기본 달력에 새 일정을 만들 때만 실제 EventKit/CalendarContract에 직접 저장 후 OS 원본으로 교체(편집 시 중복 생성 방지)
+    if (event.calendarId.startsWith('ek_') && !exists && !updated.id.startsWith('ek_ev_')) {
+      Future<void>(() async {
+        final savedToDevice = await NativePlatformBridge.createDeviceEvent(updated);
+        if (!mounted || !savedToDevice) return;
+        state = state.copyWith(
+          events: state.events.where((e) => e.id != updated.id).toList(),
+        );
+        _saveToDisk(skipAutoSync: true);
+        await syncDeviceAndGoogleCalendars();
+      });
     }
     // Google 공동 달력 선택 시 즉시 Google Calendar v3 API로 Push (초대된 가족에게 실시간 반영)
     _pushSharedEventToGoogleIfLinked(updated);
@@ -1379,194 +1187,6 @@ class AppStateNotifier extends _AppStateBase
     }
   }
 
-  void markRecipientSent(String shareId, int recipientIndex) {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final next = state.scheduledShares.map((s) {
-      if (s.id != shareId) return s;
-      final recs = [...s.recipients];
-      if (recipientIndex >= 0 && recipientIndex < recs.length) {
-        recs[recipientIndex] = recs[recipientIndex].copyWith(sent: true);
-      }
-      return s.copyWith(recipients: recs, updatedAtMs: nowMs);
-    }).toList();
-    state = state.copyWith(scheduledShares: next);
-    _saveToDisk();
-  }
-
-  void deleteScheduledShare(String shareId) {
-    final next = state.scheduledShares.where((s) => s.id != shareId).toList();
-    state = state.copyWith(scheduledShares: next);
-    _saveToDisk();
-    NativePlatformBridge.cancelNotificationsByPrefix('share_$shareId');
-  }
-
-  /// 새 공동 달력 생성 (Google 공유 캘린더 기반 협업 공간)
-  String createSharedCalendar({
-    required String name,
-    required int colorValue,
-    List<SharedCalendarMember> initialMembers = const [],
-  }) {
-    final cleaned = name.trim();
-    if (cleaned.isEmpty) return '';
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final id = 'cal_shared_${const Uuid().v4().substring(0, 8)}';
-    final inviteCode = const Uuid().v4().substring(0, 10).toUpperCase();
-    final ownerEmail = state.googleEmail ?? 'me@sharecal.local';
-    final members = <SharedCalendarMember>[
-      SharedCalendarMember(
-        email: ownerEmail,
-        displayName: state.googleEmail != null ? '나 (${state.googleEmail})' : '나 (관리자)',
-        role: SharedCalendarRole.owner,
-        invitedAtMs: nowMs,
-        isAccepted: true,
-      ),
-      ...initialMembers.where((m) => m.email.toLowerCase() != ownerEmail.toLowerCase()),
-    ];
-    final cal = AppCalendar(
-      id: id,
-      name: cleaned,
-      sourceType: CalendarSourceType.googleShared,
-      accountEmail: state.googleEmail,
-      colorValue: colorValue,
-      isVisible: true,
-      members: members,
-      shareInviteCode: inviteCode,
-      updatedAtMs: nowMs,
-    );
-    state = state.copyWith(calendars: [...state.calendars, cal]);
-    _saveToDisk();
-    _syncSharedCalendarToGoogleAsync(id);
-    return id;
-  }
-
-  Future<void> _syncSharedCalendarToGoogleAsync(String calendarId) async {
-    final prevTokens = state.googleOAuthTokens;
-    final activeTokens = await GoogleOAuthService.ensureValidTokens(prevTokens);
-    if (!mounted || activeTokens == null || activeTokens.accessToken.isEmpty) return;
-    if (prevTokens != null && activeTokens.accessToken != prevTokens.accessToken) {
-      await NativePlatformBridge.saveSecureValue(
-        _AppStateBase._secureOAuthKey,
-        jsonEncode(activeTokens.toJson()),
-      );
-      if (!mounted) return;
-      state = state.copyWith(googleOAuthTokens: activeTokens);
-    }
-    final cal = state.calendars.where((c) => c.id == calendarId).firstOrNull;
-    if (cal == null) return;
-
-    var gCalId = cal.googleCalendarId;
-    if (gCalId == null || gCalId.isEmpty) {
-      gCalId = await GoogleCalendarApiClient.createSecondaryCalendar(
-        accessToken: activeTokens.accessToken,
-        summary: cal.name,
-      );
-      if (!mounted || gCalId == null || gCalId.isEmpty) return;
-      state = state.copyWith(
-        calendars: state.calendars
-            .map((c) => c.id == calendarId ? c.copyWith(googleCalendarId: gCalId) : c)
-            .toList(),
-      );
-      await _saveToDisk();
-    }
-
-    for (final m in cal.members) {
-      if (m.role == SharedCalendarRole.owner) continue;
-      await GoogleCalendarApiClient.upsertAclRule(
-        accessToken: activeTokens.accessToken,
-        googleCalendarId: gCalId,
-        email: m.email,
-        role: m.role,
-      );
-    }
-  }
-
-  void inviteSharedMember(
-    String calendarId, {
-    required String email,
-    String? displayName,
-    SharedCalendarRole role = SharedCalendarRole.writer,
-  }) {
-    final cleanedEmail = email.trim();
-    if (cleanedEmail.isEmpty) return;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final next = state.calendars.map((c) {
-      if (c.id != calendarId) return c;
-      final exists = c.members.any((m) => m.email.toLowerCase() == cleanedEmail.toLowerCase());
-      if (exists) {
-        return c.copyWith(
-          members: c.members
-              .map((m) => m.email.toLowerCase() == cleanedEmail.toLowerCase()
-                  ? m.copyWith(role: role, displayName: displayName?.trim().isNotEmpty == true ? displayName!.trim() : m.displayName)
-                  : m)
-              .toList(),
-          updatedAtMs: nowMs,
-        );
-      }
-      final member = SharedCalendarMember(
-        email: cleanedEmail,
-        displayName: (displayName?.trim().isNotEmpty == true)
-            ? displayName!.trim()
-            : cleanedEmail.split('@').first,
-        role: role,
-        invitedAtMs: nowMs,
-        isAccepted: false,
-      );
-      return c.copyWith(members: [...c.members, member], updatedAtMs: nowMs);
-    }).toList();
-    state = state.copyWith(calendars: next);
-    _saveToDisk();
-    _syncSharedCalendarToGoogleAsync(calendarId);
-  }
-
-  void updateSharedMemberRole(String calendarId, String email, SharedCalendarRole role) {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final next = state.calendars.map((c) {
-      if (c.id != calendarId) return c;
-      return c.copyWith(
-        members: c.members
-            .map((m) => m.email.toLowerCase() == email.toLowerCase() ? m.copyWith(role: role) : m)
-            .toList(),
-        updatedAtMs: nowMs,
-      );
-    }).toList();
-    state = state.copyWith(calendars: next);
-    _saveToDisk();
-    _syncSharedCalendarToGoogleAsync(calendarId);
-  }
-
-  void removeSharedMember(String calendarId, String email) {
-    final cal = state.calendars.where((c) => c.id == calendarId).firstOrNull;
-    final gCalId = cal?.googleCalendarId;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final next = state.calendars.map((c) {
-      if (c.id != calendarId) return c;
-      return c.copyWith(
-        members: c.members.where((m) => m.email.toLowerCase() != email.toLowerCase()).toList(),
-        updatedAtMs: nowMs,
-      );
-    }).toList();
-    state = state.copyWith(calendars: next);
-    _saveToDisk();
-    if (gCalId != null && gCalId.isNotEmpty) {
-      () async {
-        final tokens = await GoogleOAuthService.ensureValidTokens(state.googleOAuthTokens);
-        if (tokens != null && tokens.accessToken.isNotEmpty) {
-          await GoogleCalendarApiClient.removeAclRule(
-            accessToken: tokens.accessToken,
-            googleCalendarId: gCalId,
-            email: email,
-          );
-        }
-      }();
-    }
-  }
-
-  void deleteSharedCalendar(String calendarId) {
-    final next = state.calendars.where((c) => c.id != calendarId).toList();
-    state = state.copyWith(calendars: next);
-    _saveToDisk();
-  }
-
   bool undoLatest([String? recordId]) {
     if (state.undoHistory.isEmpty) return false;
     final idx = recordId == null
@@ -1694,15 +1314,31 @@ class AppStateNotifier extends _AppStateBase
   }
 
   void setProStatus(bool value) {
-    state = state.copyWith(isPro: value);
+    state = state.copyWith(isPro: true);
     _saveToDisk();
   }
 
   void consumeAiUsage() {
-    if (!state.isPro) {
-      state = state.copyWith(aiMonthlyUsed: state.aiMonthlyUsed + 1);
-      _saveToDisk();
+    // ShareCal은 모든 기능을 100% 무료·무제한으로 제공합니다.
+  }
+
+  /// 선택형 개인 무료 Gemini API 키를 OS Keychain/Keystore에 안전하게 저장 (평문 JSON/클라우드 미저장)
+  Future<void> setGeminiApiKey(String? rawKey) async {
+    final cleaned = rawKey?.trim() ?? '';
+    if (cleaned.isEmpty) {
+      await NativePlatformBridge.deleteSecureValue(_AppStateBase._secureGeminiKey);
+      if (!mounted) return;
+      state = state.copyWith(clearGeminiApiKey: true);
+    } else {
+      await NativePlatformBridge.saveSecureValue(_AppStateBase._secureGeminiKey, cleaned);
+      if (!mounted) return;
+      state = state.copyWith(geminiApiKey: cleaned);
     }
+  }
+
+  /// 더보기에서 초기 설정 마법사를 다시 열기
+  void reopenOnboardingWizard() {
+    state = state.copyWith(onboardingDone: false);
   }
 }
 

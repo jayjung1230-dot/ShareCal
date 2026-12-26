@@ -3,13 +3,15 @@ part of 'app_state_controller.dart';
 /// Google OAuth · 기기/클라우드/Tasks LWW 동기화 및 .ics/JSON 전체 백업·복원 확장
 mixin _AppStateSyncMixin on _AppStateBase {
   /// 방식 2: 원탭 Google OAuth 2.0 (PKCE) 로그인 및 OS Keychain 보안 보관
-  Future<GoogleSignInOutcome> signInWithGoogleOneTap() async {
+  Future<GoogleSignInOutcome> signInWithGoogleOneTap({
+    bool completeOnboardingNow = true,
+  }) async {
     final outcome = await GoogleOAuthService.signInWithOneTap();
     if (outcome.success && outcome.tokens != null) {
       final tokens = outcome.tokens!;
       await NativePlatformBridge.saveSecureValue(_AppStateBase._secureOAuthKey, jsonEncode(tokens.toJson()));
       state = state.copyWith(
-        onboardingDone: true,
+        onboardingDone: completeOnboardingNow ? true : state.onboardingDone,
         isGoogleLinked: true,
         googleEmail: tokens.email ?? state.googleEmail,
         googleOAuthTokens: tokens,
@@ -120,7 +122,10 @@ mixin _AppStateSyncMixin on _AppStateBase {
       fallbackCategoryId: fallbackCatId,
     );
     if (!mounted) return '';
-    nextCalendars = sharedSync.calendars;
+    nextCalendars = _deduplicateDeviceGoogleCalendars(
+      calendars: sharedSync.calendars,
+      linkedGoogleEmail: email,
+    );
 
     // 3) Google LWW 클라우드 병합 (appDataFolder 비민감 스코프 — ShareCal 고유 일정·할일·프로필·시간표·프로젝트·쇼핑·방문 전체)
     final googleSync = await GoogleLwwCloudClient.syncWithGoogleCloud(
@@ -196,6 +201,41 @@ mixin _AppStateSyncMixin on _AppStateBase {
     } finally {
       _isSyncing = false;
     }
+  }
+
+  /// Google API로 이미 동기화된 보조·공유 달력(gshared_*)과 동일한 컴퓨터 EventKit Google 달력(ek_*)을 자동 중복 숨김 처리
+  List<AppCalendar> _deduplicateDeviceGoogleCalendars({
+    required List<AppCalendar> calendars,
+    required String? linkedGoogleEmail,
+  }) {
+    final googleApiCalNames = calendars
+        .where((c) =>
+            c.sourceType == CalendarSourceType.googleShared &&
+            c.googleCalendarId != null &&
+            c.googleCalendarId!.isNotEmpty)
+        .map((c) => c.name.trim().toLowerCase())
+        .toSet();
+    if (googleApiCalNames.isEmpty) return calendars;
+
+    final lowerEmail = linkedGoogleEmail?.trim().toLowerCase() ?? '';
+    return calendars.map((c) {
+      if (!c.id.startsWith('ek_')) return c;
+      final source = (c.accountEmail ?? '').trim().toLowerCase();
+      final isGoogleSource = source.contains('google') ||
+          source.contains('gmail') ||
+          (lowerEmail.isNotEmpty && source.contains(lowerEmail));
+      if (!isGoogleSource) return c;
+
+      // macOS/iOS EventKit 이름 형식 "달력이름 (Google)"에서 접미사 제거 후 비교
+      final baseName = c.name
+          .replaceFirst(RegExp(r'\s*\([^)]*\)\s*$'), '')
+          .trim()
+          .toLowerCase();
+      if (googleApiCalNames.contains(baseName)) {
+        return c.copyWith(isAutoDeduplicated: true, isVisible: false);
+      }
+      return c;
+    }).toList();
   }
 
 
